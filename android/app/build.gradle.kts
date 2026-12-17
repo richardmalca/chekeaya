@@ -3,10 +3,18 @@ android {
     namespace = "pe.yapeaviso"
     compileSdk = 34
     defaultConfig { applicationId = "pe.yapeaviso"; minSdk = 24; targetSdk = 34; versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1; versionName = (findProperty("versionName") as String?) ?: "1.0" }
+    signingConfigs {
+        create("chekeaya") {
+            // Debe ser SIEMPRE la misma clave: Android solo actualiza una app con la clave con la que se instaló.
+            // En GitHub Actions llega por CHEKEAYA_KEYSTORE; en tu PC es la clave de depuración.
+            storeFile = file(System.getenv("CHEKEAYA_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
+        }
+    }
     buildTypes {
         release {
-            // Firmado con la clave de depuración: sirve para instalar a mano, no para Google Play.
-            signingConfig = signingConfigs.getByName("debug")
+            // Sirve para instalar a mano; para Google Play haría falta una clave propia.
+            signingConfig = signingConfigs.getByName("chekeaya")
             isMinifyEnabled = false
         }
     }
