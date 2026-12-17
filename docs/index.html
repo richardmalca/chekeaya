@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
 <div class="app">
@@ -34,7 +34,15 @@
       App para Android
     </a>
     <button class="estado voz pide" id="voz" type="button"><span class="punto"></span><span id="vozTxt">Activar voz</span></button>
-    <script>(function(){var a=navigator.userActivation&&navigator.userActivation.hasBeenActive;if(a){var e=document.getElementById('voz');e.className='estado voz on';document.getElementById('vozTxt').textContent='Voz activa';}})();</script>
+    <script>
+      /* Se escucha el primer clic desde el primer instante (sin esperar a app.js): el indicador reacciona al momento. */
+      (function () {
+        var v = document.getElementById('voz'), t = document.getElementById('vozTxt'), ev = ['pointerdown', 'keydown', 'touchstart'];
+        function activa() { window.__clic = true; v.className = 'estado voz on'; t.textContent = 'Voz activa'; }
+        if (navigator.userActivation && navigator.userActivation.hasBeenActive) return activa();
+        ev.forEach(function (e) { document.addEventListener(e, function () { if (!window.__clic) activa(); }, { capture: true, once: true }); });
+      })();
+    </script>
     <div class="estado" id="estado"><span class="punto"></span><span id="estadoTxt">Detenido</span></div>
   </aside>
 
@@ -91,6 +99,6 @@
 </div>
 <div class="toast" id="toast"></div>
 <noscript>Esta página necesita JavaScript.</noscript>
-<script src="js/app.js?v=7"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>

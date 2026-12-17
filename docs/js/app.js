@@ -129,7 +129,6 @@ function hablar(texto, forzar) {
   if (!('speechSynthesis' in window) || (!Estado.vozOn && !forzar)) return;
   const u = new SpeechSynthesisUtterance(texto); u.lang = 'es-PE'; u.volume = Estado.vol; u.rate = 0.97;
   const v = voces.find(v => v.name === $('selVoz').value) || voces[0]; if (v) { u.voice = v; u.lang = v.lang; }
-  u.onerror = e => { if (e.error === 'not-allowed') { interactuo = false; pintarVoz(); } };   // el navegador la bloqueó
   speechSynthesis.speak(u);
 }
 $('selVoz').onchange = e => { Estado.vozNombre = e.target.value; Alm.set('yape_voz', Estado.vozNombre); };
@@ -140,7 +139,7 @@ $('swVoz').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preven
 $('probarVoz').onclick = () => hablar(frase('Juan Pérez', 3.4, '578'), true);
 
 /* Los navegadores exigen un clic antes de hablar. "Voz activa" refleja el estado real desde el primer fotograma. */
-let interactuo = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+let interactuo = !!(window.__clic || (navigator.userActivation && navigator.userActivation.hasBeenActive));   // __clic: lo registró el script del HTML
 function pintarVoz() {
   let on = false, pide = false, txt;
   if (!('speechSynthesis' in window)) txt = 'Voz no disponible';
