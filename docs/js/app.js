@@ -198,23 +198,23 @@ $('prueba').onclick = () => {
     .then(r => toast(r.ok ? 'Prueba enviada' : 'No se pudo enviar')).catch(() => toast('Sin internet'));
 };
 
-/* ---------- Código del canal ---------- */
-function nuevoCodigo() {
-  const abc = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint32Array(12));
-  const g = i => Array.from(r.slice(i, i + 4), n => abc[n % abc.length]).join('');
-  return `yape-${g(0)}-${g(4)}-${g(8)}`;
+/* ---------- Código del canal (se pega el del celular) ---------- */
+function guardarCodigo() { Estado.codigo = $('codigo').value.replace(/\s+/g, ''); $('codigo').value = Estado.codigo; Alm.set('yape_codigo', Estado.codigo); }
+function aplicarCodigo(texto) {
+  $('codigo').value = texto; guardarCodigo();
+  if (Estado.codigo.length < 8) return toast('El código debe tener 8 o más caracteres');
+  marcarInteraccion(); conectar();                    // con un código válido empieza a escuchar
 }
-function guardarCodigo() { Estado.codigo = $('codigo').value.trim(); Alm.set('yape_codigo', Estado.codigo); }
-function ajustarCopiar() { $('copiar').disabled = !$('codigo').value.trim(); }
-$('codigo').value = Estado.codigo; $('codigo').oninput = ajustarCopiar; $('codigo').onchange = guardarCodigo; ajustarCopiar();
-$('generar').onclick = () => {
-  $('codigo').value = nuevoCodigo(); guardarCodigo(); ajustarCopiar();
-  if (animar()) $('codigo').animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23,1,0.32,1)' });
-};
-$('copiar').onclick = async () => {
-  const c = $('codigo').value.trim(); if (!c) return;
-  try { await navigator.clipboard.writeText(c); } catch (_) { $('codigo').select(); document.execCommand('copy'); }
-  const b = $('copiar'); b.textContent = 'Copiado'; b.classList.add('ok'); setTimeout(() => { b.textContent = 'Copiar'; b.classList.remove('ok'); }, 1600);
+$('codigo').value = Estado.codigo;
+$('codigo').onchange = guardarCodigo;
+$('codigo').addEventListener('paste', () => setTimeout(() => aplicarCodigo($('codigo').value), 0));
+$('codigo').addEventListener('keydown', e => { if (e.key === 'Enter') aplicarCodigo($('codigo').value); });
+$('pegar').onclick = async () => {
+  try {
+    const t = (await navigator.clipboard.readText()).trim();
+    if (!t) return toast('No hay nada copiado');
+    aplicarCodigo(t);
+  } catch (_) { $('codigo').focus(); toast('Pega con Ctrl+V en el cuadro'); }
 };
 
 /* ---------- Ajustes ---------- */

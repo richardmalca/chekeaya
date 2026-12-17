@@ -65,7 +65,7 @@ La carpeta [`docs/`](docs) es una página estática: no necesita compilar nada.
 **Usarla**
 
 1. Abre la página en Chrome o Edge y ve a **Canal**.
-2. Pega el código del canal (el mismo del celular) y toca **Empezar a escuchar**.
+2. Toca **Pegar código** (o pega con Ctrl+V en el cuadro): copia antes el código desde la app del celular. En cuanto el código es válido, empieza a escuchar solo.
 3. Haz un clic en la página para activar la voz: los navegadores lo exigen antes de hablar.
 4. Toca **Enviar aviso de prueba**: la PC debe decir el pago en voz alta.
 
@@ -84,7 +84,14 @@ y abre <http://localhost:8000>.
 
 **Requisitos:** Android Studio (o JDK 17 + Android SDK 34) y un celular con Android 7.0 o superior.
 
-**Compilar e instalar**
+**Descargar e instalar (lo más fácil)**
+
+1. Descarga [`ChekeaYa.apk`](https://github.com/richardmalca/chekeaya/releases/latest/download/ChekeaYa.apk) en el celular (también está en [Releases](https://github.com/richardmalca/chekeaya/releases)).
+2. Ábrelo y acepta la instalación desde fuentes externas cuando Android lo pida.
+
+El APK está firmado con una clave de depuración: sirve para instalar a mano, no para Google Play.
+
+**Compilar tú mismo**
 
 ```powershell
 cd android
