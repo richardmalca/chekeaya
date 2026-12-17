@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 <div class="app">
@@ -33,13 +33,14 @@
       <svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19h14"/></svg>
       App para Android
     </a>
+    <button class="estado voz pide" id="voz" type="button"><span class="punto"></span><span id="vozTxt">Activar voz</span></button>
+    <script>(function(){var a=navigator.userActivation&&navigator.userActivation.hasBeenActive;if(a){var e=document.getElementById('voz');e.className='estado voz on';document.getElementById('vozTxt').textContent='Voz activa';}})();</script>
     <div class="estado" id="estado"><span class="punto"></span><span id="estadoTxt">Detenido</span></div>
   </aside>
 
   <main>
     <div class="contenido">
       <div class="aviso" id="aviso"></div>
-      <button class="activar-voz" id="activarVoz">Haz clic para activar la voz</button>
 
       <!-- Pagos -->
       <section class="vista visible" id="v-pagos">
@@ -91,6 +92,6 @@
 </div>
 <div class="toast" id="toast"></div>
 <noscript>Esta página necesita JavaScript.</noscript>
-<script src="js/app.js?v=5"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

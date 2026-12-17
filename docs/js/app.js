@@ -129,21 +129,33 @@ function hablar(texto, forzar) {
   if (!('speechSynthesis' in window) || (!Estado.vozOn && !forzar)) return;
   const u = new SpeechSynthesisUtterance(texto); u.lang = 'es-PE'; u.volume = Estado.vol; u.rate = 0.97;
   const v = voces.find(v => v.name === $('selVoz').value) || voces[0]; if (v) { u.voice = v; u.lang = v.lang; }
+  u.onerror = e => { if (e.error === 'not-allowed') { interactuo = false; pintarVoz(); } };   // el navegador la bloqueó
   speechSynthesis.speak(u);
 }
 $('selVoz').onchange = e => { Estado.vozNombre = e.target.value; Alm.set('yape_voz', Estado.vozNombre); };
 $('vol').value = Estado.vol; $('vol').oninput = e => { Estado.vol = parseFloat(e.target.value); Alm.set('yape_vol', Estado.vol); };
-function pintarSwVoz() { $('swVoz').classList.toggle('on', Estado.vozOn); $('swVoz').setAttribute('aria-checked', Estado.vozOn); }
+function pintarSwVoz() { $('swVoz').classList.toggle('on', Estado.vozOn); $('swVoz').setAttribute('aria-checked', Estado.vozOn); pintarVoz(); }
 $('swVoz').onclick = () => { Estado.vozOn = !Estado.vozOn; Alm.set('yape_voz_on', Estado.vozOn); pintarSwVoz(); };
 $('swVoz').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); $('swVoz').click(); } };
 $('probarVoz').onclick = () => hablar(frase('Juan Pérez', 3.4, '578'), true);
 
-/* Los navegadores exigen un clic antes de hablar */
-let interactuo = false;
-function marcarInteraccion() { interactuo = true; $('activarVoz').classList.remove('on'); }
-document.addEventListener('pointerdown', marcarInteraccion, { once: true });
-document.addEventListener('keydown', marcarInteraccion, { once: true });
-$('activarVoz').onclick = () => { marcarInteraccion(); hablar('Voz activada', true); };
+/* Los navegadores exigen un clic antes de hablar. "Voz activa" refleja el estado real desde el primer fotograma. */
+let interactuo = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+function pintarVoz() {
+  let on = false, pide = false, txt;
+  if (!('speechSynthesis' in window)) txt = 'Voz no disponible';
+  else if (!Estado.vozOn) txt = 'Voz apagada';
+  else if (!interactuo) { txt = 'Activar voz'; pide = true; }
+  else { txt = 'Voz activa'; on = true; }
+  $('voz').classList.toggle('on', on); $('voz').classList.toggle('pide', pide); $('vozTxt').textContent = txt;
+}
+function marcarInteraccion() { if (!interactuo) { interactuo = true; pintarVoz(); } }
+document.addEventListener('pointerdown', marcarInteraccion);
+document.addEventListener('keydown', marcarInteraccion);
+$('voz').onclick = () => {
+  if (!Estado.vozOn) { Estado.vozOn = true; Alm.set('yape_voz_on', true); pintarSwVoz(); }
+  marcarInteraccion(); hablar('Voz activada', true);
+};
 
 /* ---------- Aviso grande ---------- */
 let avisoT;
@@ -258,8 +270,6 @@ $('borrar').onclick = () => {
 
 /* ---------- Arranque ---------- */
 aplicarTema(); pintarSwVoz(); render();
-// El navegador exige un clic antes de hablar. Si ya hubo uno no se muestra nada; si no, aparece suave tras un instante.
-if (!(navigator.userActivation && navigator.userActivation.hasBeenActive)) setTimeout(() => { if (!interactuo && Estado.vozOn) $('activarVoz').classList.add('on'); }, 900);
 if (Estado.codigo.length >= 8) conectar();            // si ya hay código, empieza a escuchar solo
 if ('wakeLock' in navigator) {                        // la pantalla de la tienda no se apaga
   const pedir = () => navigator.wakeLock.request('screen').catch(() => {});
