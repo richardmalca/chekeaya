@@ -1,4 +1,4 @@
-﻿package pe.yapeaviso
+package pe.yapeaviso
 
 import android.Manifest
 import android.app.Activity
@@ -88,6 +88,15 @@ class MainActivity : Activity() {
     private lateinit var heroDetalle: TextView
     private lateinit var heroEstado: TextView
     private lateinit var lista: LinearLayout
+    private lateinit var bannerUpd: LinearLayout
+    private lateinit var bannerTxt: TextView
+    private lateinit var bannerBtn: TextView
+    private var updEstado: TextView? = null
+    private var updBoton: TextView? = null
+    private var nueva: Updater.Version? = null
+    private var descargando = false
+    private var ultimaBusqueda = 0L
+    private val tictac = object : Runnable { override fun run() { if (tab == 0) cargar(); lista.postDelayed(this, 30_000) } }
     private lateinit var telBox: View
     private lateinit var botonCanal: TextView
     private lateinit var estadoCanal: LinearLayout
@@ -219,6 +228,18 @@ class MainActivity : Activity() {
         top.addView(heroEstado)
         col.addView(top)
 
+        bannerUpd = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(dp(18), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply { setColor((ACENTO and 0x00FFFFFF) or 0x2E000000); cornerRadius = dp(16).toFloat() }
+        }
+        bannerTxt = txt("", 15f, INK, 500)
+        bannerBtn = txt("Actualizar", 14f, BTN_TEXTO, 600).apply {
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); background = fondo(BTN_FONDO, 12)
+            setOnClickListener { actualizarApp() }; presionable(this)
+        }
+        bannerUpd.addView(bannerTxt, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)); bannerUpd.addView(bannerBtn)
+        col.addView(bannerUpd, lp(top = 20))
+
         heroLabel = txt("", 14f, MUTED, 500)
         col.addView(heroLabel, lp(top = 30))
         heroMonto = txt("", 58f, INK, 600).apply { includeFontPadding = false; letterSpacing = -0.04f }
@@ -244,6 +265,18 @@ class MainActivity : Activity() {
         }
     }
 
+    /** "hace 1 minuto", "hace 3 horas", y pasadas unas horas: "Hoy 09:30", "Ayer 18:02", "12 dic 14:10". */
+    private fun cuando(ts: Long): String {
+        val d = System.currentTimeMillis() - ts
+        val min = maxOf(d / 60_000, 1)
+        return when {
+            d < 45_000 -> "hace unos segundos"
+            d < 3_600_000L -> "hace $min ${if (min == 1L) "minuto" else "minutos"}"
+            d < 6 * 3_600_000L -> { val h = d / 3_600_000; "hace $h ${if (h == 1L) "hora" else "horas"}" }
+            else -> fecha(ts)
+        }
+    }
+
     private fun soles(m: Double): CharSequence =
         SpannableString("S/ " + String.format(Locale.US, "%.2f", m)).apply {
             setSpan(RelativeSizeSpan(0.5f), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -259,13 +292,13 @@ class MainActivity : Activity() {
         heroMonto.setTextColor(if (n > 0) INK else HINT)
         heroMonto.text = soles(total)
         heroDetalle.text = if (n == 0) ""
-        else "$n ${if (n == 1) "pago" else "pagos"}  ·  último ${fecha(pagos.first().ts).lowercase()}"
+        else "$n ${if (n == 1) "pago" else "pagos"}  ·  último ${cuando(pagos.first().ts).lowercase()}"
         lista.removeAllViews()
         for (r in pagos) {
             val f = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(14), 0, dp(14)) }
             val izq = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             izq.addView(txt(r.nombre, 16f, INK, 500))
-            izq.addView(txt(fecha(r.ts), 13f, MUTED), lp(top = 2))
+            izq.addView(txt(cuando(r.ts) + (if (r.codigo.isNotEmpty()) "  ·  código ${r.codigo}" else ""), 13f, MUTED), lp(top = 2))
             f.addView(izq, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             f.addView(txt("S/ " + String.format(Locale.US, "%.2f", r.monto), 17f, INK, 600))
             lista.addView(f); lista.addView(linea())
@@ -345,6 +378,15 @@ class MainActivity : Activity() {
             else { Db.get(this).borrarTodo(); confirmar = false; borrar.text = "Historial borrado" }
         }
         presionable(borrar); c.addView(linea().apply { layoutParams = lp(top = 12, h = 2) }); c.addView(borrar, lp()); c.addView(linea())
+
+        c.addView(txt("Actualizaciones", 12f, MUTED, 500), lp(top = 30))
+        val filaV = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(16), 0, dp(16)) }
+        filaV.addView(txt("Versión ${Updater.actual(this)}", 15f, INK), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        updEstado = txt("", 14f, MUTED, 500).also { filaV.addView(it) }
+        c.addView(linea().apply { layoutParams = lp(top = 12, h = 2) }); c.addView(filaV); c.addView(linea())
+        updBoton = txt("Buscar actualizaciones", 15f, ACENTO, 600).apply {
+            setPadding(0, dp(16), 0, dp(16)); setOnClickListener { if (nueva != null) actualizarApp() else buscarActualizacion(true) }
+        }.also { presionable(it); c.addView(it); c.addView(linea()) }
 
     }
 
@@ -498,12 +540,60 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------- Actualizaciones (Releases de GitHub) ----------
+    private fun buscarActualizacion(manual: Boolean) {
+        ultimaBusqueda = System.currentTimeMillis()
+        if (manual) updEstado?.text = "Buscando…"
+        thread {
+            val resultado = try { Result.success(Updater.buscar(this)) } catch (e: Exception) { Result.failure(e) }
+            runOnUiThread {
+                resultado.onFailure { if (manual) updEstado?.text = "Sin conexión" }
+                resultado.onSuccess { nueva = it; pintarActualizacion(manual) }
+            }
+        }
+    }
+
+    private fun pintarActualizacion(manual: Boolean) {
+        val v = nueva
+        if (v != null) {
+            bannerUpd.visibility = View.VISIBLE; bannerTxt.text = "Versión ${v.nombre} disponible"
+            updEstado?.text = ""; updBoton?.text = "Actualizar a ${v.nombre}"
+        } else {
+            bannerUpd.visibility = View.GONE; updBoton?.text = "Buscar actualizaciones"
+            if (manual) updEstado?.text = "Estás al día"
+        }
+    }
+
+    private fun actualizarApp() {
+        val v = nueva ?: return
+        if (descargando) return
+        if (!Updater.puedeInstalar(this)) {
+            Toast.makeText(this, "Permite instalar desde ChekeaYa y vuelve a tocar Actualizar", Toast.LENGTH_LONG).show()
+            Updater.pedirPermiso(this); return
+        }
+        descargando = true; bannerBtn.alpha = 0.4f; bannerBtn.isEnabled = false
+        thread {
+            try {
+                val apk = Updater.descargar(this, v) { p -> runOnUiThread { bannerTxt.text = "Descargando $p%" } }
+                runOnUiThread { bannerTxt.text = "Instalando…" }
+                Updater.instalar(this, apk)
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "No se pudo actualizar: ${e.message}", Toast.LENGTH_LONG).show() }
+            } finally {
+                descargando = false
+                runOnUiThread { bannerBtn.alpha = 1f; bannerBtn.isEnabled = true; nueva?.let { bannerTxt.text = "Versión ${it.nombre} disponible" } }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         Db.alCambiar = { cargar() }
         cargar(); refrescarEstado(); refrescarCanal()
+        lista.removeCallbacks(tictac); lista.postDelayed(tictac, 30_000)       // "hace 1 minuto" se mantiene al día
+        if (System.currentTimeMillis() - ultimaBusqueda > 30 * 60_000L) buscarActualizacion(false)
     }
-    override fun onPause() { super.onPause(); Db.alCambiar = null; guardar(silencioso = true) }
+    override fun onPause() { super.onPause(); Db.alCambiar = null; lista.removeCallbacks(tictac); guardar(silencioso = true) }
 }
 
 

@@ -39,10 +39,13 @@ class SmsReceiver : BroadcastReceiver() {
     companion object {
         fun procesar(c: Context, linea: String) {
             if (Prefs.modo(c) != "receptor") return
+            // YAPE|id|nombre|monto[|codigo[|ts]]
             val p = linea.trim().split("|")
-            if (p.size != 4 || p[0] != "YAPE") return
+            if (p.size < 4 || p[0] != "YAPE") return
             val monto = p[3].toDoubleOrNull() ?: return
-            Voz.decir(c, Pago(p[1], p[2], monto))
+            val codigo = p.getOrNull(4)?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: ""
+            val ts = p.getOrNull(5)?.toLongOrNull() ?: System.currentTimeMillis()
+            Voz.decir(c, Pago(p[1], p[2], monto, codigo, ts))
         }
     }
 }

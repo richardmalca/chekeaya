@@ -31,7 +31,9 @@ flowchart LR
 2. La manda a un **canal secreto** en [ntfy.sh](https://ntfy.sh). Si no hay internet, la manda por **SMS** al celular de la tienda.
 3. El **receptor** (otro celular o la PC) la recibe y dice: *"Recibiste un yape de Juan Pérez de 3 soles con 40 céntimos"*.
 
-Cada pago queda guardado en un historial con totales de hoy, de los últimos 7 días y en total.
+Si Yape incluye el **código de seguridad** del pago, también lo dice en voz alta y lo guarda: el cliente lo ve en su pantalla, así que sirve para verificar que el pago es real.
+
+Cada pago queda guardado en un historial con totales de hoy, de los últimos 7 días y en total. Las horas se muestran como en las notificaciones: *hace 1 minuto*, *hace 3 horas*, *Ayer 18:02*.
 
 ## Qué hay en este repositorio
 
@@ -107,6 +109,35 @@ En macOS o Linux usa `./gradlew`. También puedes abrir la carpeta `android/` co
 2. **Celular con Yape:** elige *Emisor*, escribe el teléfono de la tienda (para el SMS de respaldo), toca **Activar emisor**, acepta el permiso de SMS y activa *ChekeaYa* en **Acceso a notificaciones**.
 3. **Celular de la tienda:** elige *Receptor* y toca **Activar receptor**. Debe sonar una prueba. Quítale el ahorro de batería a la app para que no se duerma.
 
+## Actualizaciones dentro de la app
+
+La app consulta cada vez que se abre (como máximo cada 30 minutos) el último [Release](https://github.com/richardmalca/chekeaya/releases) del repositorio. Si hay una versión más nueva, muestra un aviso arriba en **Pagos** con el botón **Actualizar**, y en **Ajustes → Actualizaciones**. Al tocarlo descarga el APK, verifica su huella y se lo entrega al instalador de Android, que pide confirmar.
+
+La primera vez, Android pedirá permitir instalar desde ChekeaYa. Solo se instalan APK firmados con la misma clave que la app ya instalada.
+
+## Publicar una versión nueva
+
+1. Sube tus cambios:
+
+```powershell
+git add -A
+git commit -m "Describe el cambio"
+git push
+```
+
+2. Crea una etiqueta con el número de versión. **Eso dispara la publicación**:
+
+```powershell
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+[GitHub Actions](.github/workflows/release.yml) prueba el código, compila el APK, lo firma y crea el Release con `ChekeaYa.apk`. En unos minutos los celulares verán la versión nueva.
+
+**Una sola vez**, el flujo necesita la clave de firma como secreto del repositorio (`KEYSTORE_BASE64`). Debe ser la misma clave con la que se instaló la primera versión: si cambia, Android rechaza las actualizaciones.
+
+Cuando cambies la web (`docs/`), sube también el número de `?v=` de `index.html`, para que los navegadores no usen archivos viejos en caché.
+
 ## Seguridad y privacidad
 
 - **El código del canal es la contraseña.** Quien lo tenga puede leer y mandar avisos. Usa el que genera la app (12 caracteres al azar) y no lo publiques; nunca lo subas al repositorio.
@@ -116,7 +147,7 @@ En macOS o Linux usa `./gradlew`. También puedes abrir la carpeta `android/` co
 
 ## Limitaciones conocidas
 
-- El texto de las notificaciones de Yape no es público y puede cambiar. Si un pago no suena, revisa el lector en `android/app/src/main/java/pe/yapeaviso/Core.kt` (`Parser`).
+- El texto de las notificaciones de Yape no es público y puede cambiar. El lector está probado con el formato actual (*«Jaime Mal\* te envió un pago por S/.0.1. El cód. de seguridad es 578»*), pero si Yape lo modifica hay que ajustarlo. Si un pago no suena, revisa el lector en `android/app/src/main/java/pe/yapeaviso/Core.kt` (`Parser`).
 - El respaldo por SMS necesita señal de celular y consume SMS de tu plan.
 - Algunas marcas de Android detienen las apps en segundo plano; quita el ahorro de batería a ChekeaYa en el celular de la tienda.
 - El historial de la PC y el del celular son independientes.

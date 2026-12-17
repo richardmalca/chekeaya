@@ -12,14 +12,19 @@ import kotlin.concurrent.thread
 class YapeListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (Prefs.modo(this) != "emisor") return
+        if (!(sbn.packageName.contains("yape", true) || sbn.packageName.contains("bcp", true))) return
+        if (System.currentTimeMillis() - sbn.postTime > 10 * 60 * 1000L) return     // aviso viejo: no se reenvía
+
         val ex = sbn.notification.extras
         val titulo = ex.getCharSequence("android.title")?.toString() ?: ""
-        val texto = ex.getCharSequence("android.text")?.toString() ?: ""
-        val esYape = sbn.packageName.contains("yape", true) || sbn.packageName.contains("bcp", true)
-        if (!esYape) return
-        val pago = Parser.parse(titulo, texto) ?: return
-        Db.get(this).insertar(pago, "emisor")
-        val msg = "YAPE|${pago.id}|${pago.nombre.replace("|", " ")}|${"%.2f".format(java.util.Locale.US, pago.monto)}"
+        val texto = (ex.getCharSequence("android.bigText") ?: ex.getCharSequence("android.text"))?.toString() ?: ""
+        val pago = Parser.parse(titulo, texto, sbn.postTime) ?: return
+
+        // Yape puede actualizar o republicar la misma notificación: si ya se guardó, no se vuelve a enviar.
+        if (!Db.get(this).insertar(pago, "emisor")) return
+
+        val msg = listOf("YAPE", pago.id, pago.nombre.replace("|", " "), "%.2f".format(java.util.Locale.US, pago.monto), pago.codigo, pago.ts)
+            .joinToString("|")
         thread {
             val ok = try {
                 val c = URL("https://ntfy.sh/${Prefs.topic(this)}").openConnection() as HttpURLConnection

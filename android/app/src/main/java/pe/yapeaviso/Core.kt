@@ -4,36 +4,55 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 
-data class Pago(val id: String, val nombre: String, val monto: Double)
+/**
+ * Un pago recibido.
+ * [codigo] es el código de seguridad que Yape también muestra al que pagó (sirve para verificar el pago).
+ * [ts] es cuándo llegó el pago, en milisegundos.
+ */
+data class Pago(
+    val id: String, val nombre: String, val monto: Double,
+    val codigo: String = "", val ts: Long = System.currentTimeMillis()
+)
 
 object Prefs {
     fun p(c: Context) = c.getSharedPreferences("yape", Context.MODE_PRIVATE)
     fun topic(c: Context) = p(c).getString("topic", "") ?: ""
     fun telTienda(c: Context) = p(c).getString("tel", "") ?: ""
     fun modo(c: Context) = p(c).getString("modo", "") ?: ""
-    fun guardarUltimo(c: Context, pg: Pago) =
-        p(c).edit().putString("ultimo", "${pg.nombre}|${pg.monto}|${System.currentTimeMillis()}").apply()
-    fun ultimo(c: Context): Triple<String, Double, Long>? {
-        val x = (p(c).getString("ultimo", null) ?: return null).split("|")
-        if (x.size != 3) return null
-        return Triple(x[0], x[1].toDoubleOrNull() ?: return null, x[2].toLongOrNull() ?: return null)
-    }
 }
 
 object Parser {
-    private val montoRx = Regex("""S/\.?\s?(\d+(?:[.,]\d{1,2})?)""")
+    private val montoRx = Regex("""S/\.?\s?(\d[\d.,]*\d|\d)""")
+    private val codigoRx = Regex("""c[óo]d(?:igo|\.)?\s+de\s+seguridad\s*(?:es|:)?\s*(\d{2,8})""", RegexOption.IGNORE_CASE)
     private val nombreRx = listOf(
-        Regex("""^(.+?)\s+te\s+(?:envi|yape|hizo)""", RegexOption.IGNORE_CASE),
+        Regex("""^(.+?)\s+te\s+(?:envi|yape|hizo|mand)""", RegexOption.IGNORE_CASE),
         Regex("""de\s+([^.]+?)(?:\s+por|\s+S/|$)""", RegexOption.IGNORE_CASE))
-    /** Devuelve null si la notificación no es un pago recibido. */
-    fun parse(titulo: String, texto: String): Pago? {
+
+    /** "1,250.50", "1.250,50", "0.1" y "3,40" se convierten bien a número. */
+    internal fun numero(s: String): Double? {
+        val c = s.lastIndexOf(','); val p = s.lastIndexOf('.')
+        val t = when {
+            c >= 0 && p >= 0 -> if (c > p) s.replace(".", "").replace(',', '.') else s.replace(",", "")
+            c >= 0 -> if (s.length - c - 1 <= 2) s.replace(',', '.') else s.replace(",", "")
+            else -> s
+        }
+        return t.toDoubleOrNull()
+    }
+
+    /**
+     * Devuelve null si la notificación no es un pago recibido.
+     * Formato real de Yape: «Confirmación de Pago» / «Jaime Mal* te envió un pago por S/.0.1. El cód. de seguridad es 578».
+     */
+    fun parse(titulo: String, texto: String, ts: Long = System.currentTimeMillis()): Pago? {
         val todo = "$titulo $texto"
         if (!todo.contains("yape", true) && !todo.contains("te envi", true)) return null
         if (todo.contains("yapeaste", true) || todo.contains("enviaste", true)) return null
-        val m = montoRx.find(todo) ?: return null
-        val monto = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val monto = numero(montoRx.find(todo)?.groupValues?.get(1) ?: return null) ?: return null
         val nombre = nombreRx.firstNotNullOfOrNull { it.find(texto)?.groupValues?.get(1)?.trim() } ?: "alguien"
-        return Pago(System.currentTimeMillis().toString(36), nombre.take(40), monto)
+        val codigo = codigoRx.find(texto)?.groupValues?.get(1) ?: ""
+        // El mismo aviso que Yape actualiza o republica da el mismo id, así no se repite.
+        val id = "y" + Integer.toHexString("$nombre|$monto|$codigo|${ts / 600_000}".hashCode())
+        return Pago(id, nombre.take(40), monto, codigo, ts)
     }
 }
 
@@ -42,6 +61,9 @@ object Voz {
     private var listo = false
     private val cola = ArrayDeque<String>()
     private val vistos = LinkedHashSet<String>()
+    private const val VIEJO_MS = 10 * 60 * 1000L          // un aviso más viejo que esto se guarda, pero no se dice
+
+    private fun limpio(n: String) = n.replace("*", "").replace(Regex("\\s+"), " ").trim()
 
     fun frase(p: Pago): String {
         val cent = Math.round(p.monto * 100).toInt()
@@ -51,13 +73,15 @@ object Voz {
             c == 0 -> if (s == 1) "1 sol" else "$s soles"
             else -> (if (s == 1) "1 sol" else "$s soles") + " con $c céntimos"
         }
-        return "Recibiste un yape de ${p.nombre} de $m"
+        val cod = if (p.codigo.isNotEmpty()) ". Código de seguridad ${p.codigo.toCharArray().joinToString(" ")}" else ""
+        return "Recibiste un yape de ${limpio(p.nombre)} de $m$cod"
     }
 
     @Synchronized fun decir(ctx: Context, p: Pago) {
-        if (!vistos.add(p.id)) return          // evita repetir (internet + SMS)
-        if (!p.id.startsWith("prueba")) Db.get(ctx).insertar(p, "receptor")
+        if (!vistos.add(p.id)) return                      // evita repetir (internet + SMS)
         if (vistos.size > 50) vistos.remove(vistos.first())
+        if (!p.id.startsWith("prueba")) Db.get(ctx).insertar(p, "receptor")
+        if (System.currentTimeMillis() - p.ts > VIEJO_MS) return
         val f = frase(p)
         if (tts == null) {
             tts = TextToSpeech(ctx.applicationContext) { st ->

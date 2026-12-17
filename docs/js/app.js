@@ -28,11 +28,20 @@ function fecha(ts) {
   if (ts >= hoy - 864e5) return 'Ayer ' + h;
   return new Date(ts).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }) + ' ' + h;
 }
-function frase(nombre, monto) {
+/** "hace 1 minuto", "hace 3 horas"; pasadas unas horas: "Hoy 09:30", "Ayer 18:02", "12 dic 14:10". */
+function cuando(ts) {
+  const d = Date.now() - ts, min = Math.max(Math.floor(d / 60000), 1);
+  if (d < 45000) return 'hace unos segundos';
+  if (d < 3600000) return `hace ${min} ${min === 1 ? 'minuto' : 'minutos'}`;
+  if (d < 6 * 3600000) { const h = Math.floor(d / 3600000); return `hace ${h} ${h === 1 ? 'hora' : 'horas'}`; }
+  return fecha(ts);
+}
+function frase(nombre, monto, codigo) {
   const c = Math.round(monto * 100), s = Math.floor(c / 100), r = c % 100;
   const sol = s === 1 ? '1 sol' : s + ' soles';
   const m = s === 0 ? r + ' céntimos' : r === 0 ? sol : sol + ' con ' + r + ' céntimos';
-  return 'Recibiste un yape de ' + nombre + ' de ' + m;
+  const cod = codigo ? '. Código de seguridad ' + String(codigo).split('').join(' ') : '';
+  return 'Recibiste un yape de ' + nombre.replace(/\*/g, '').replace(/\s+/g, ' ').trim() + ' de ' + m + cod;
 }
 let toastT;
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2200); }
@@ -83,7 +92,7 @@ function render(nuevoId) {
   const total = lista.reduce((s, p) => s + p.monto, 0);
   $('rangoLabel').textContent = ['Hoy', 'Últimos 7 días', 'Total'][Estado.rango];
   $('monto').innerHTML = html(total); $('monto').classList.toggle('vacio', lista.length === 0);
-  $('detalle').textContent = lista.length ? `${lista.length} ${lista.length === 1 ? 'pago' : 'pagos'}  ·  último ${fecha(lista[0].ts).toLowerCase()}` : '';
+  $('detalle').textContent = lista.length ? `${lista.length} ${lista.length === 1 ? 'pago' : 'pagos'}  ·  último ${cuando(lista[0].ts).toLowerCase()}` : '';
 
   // Barras: últimos 7 días
   const dias = [], hoy0 = inicioDia();
@@ -98,7 +107,7 @@ function render(nuevoId) {
   // Filas
   const visibles = lista.slice(0, Estado.limite);
   $('filas').innerHTML = visibles.map(p =>
-    `<div class="fila ${p.id === nuevoId ? 'nuevo' : ''}"><span class="nom">${esc(p.nombre)}</span><span class="fec">${fecha(p.ts)}</span><span class="mon">${fmt(p.monto)}</span></div>`).join('');
+    `<div class="fila ${p.id === nuevoId ? 'nuevo' : ''}"><span class="nom">${esc(p.nombre)}</span><span class="fec">${cuando(p.ts)}</span><span class="cod">${esc(p.codigo || "")}</span><span class="mon">${fmt(p.monto)}</span></div>`).join('');
   $('mas').hidden = lista.length <= Estado.limite;
 }
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -126,7 +135,7 @@ $('vol').value = Estado.vol; $('vol').oninput = e => { Estado.vol = parseFloat(e
 function pintarSwVoz() { $('swVoz').classList.toggle('on', Estado.vozOn); $('swVoz').setAttribute('aria-checked', Estado.vozOn); }
 $('swVoz').onclick = () => { Estado.vozOn = !Estado.vozOn; Alm.set('yape_voz_on', Estado.vozOn); pintarSwVoz(); };
 $('swVoz').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); $('swVoz').click(); } };
-$('probarVoz').onclick = () => hablar(frase('Juan Pérez', 3.4), true);
+$('probarVoz').onclick = () => hablar(frase('Juan Pérez', 3.4, '578'), true);
 
 /* Los navegadores exigen un clic antes de hablar */
 let interactuo = false;
@@ -139,7 +148,7 @@ $('activarVoz').onclick = () => { marcarInteraccion(); hablar('Voz activada', tr
 let avisoT;
 function mostrarAviso(p) {
   const a = $('aviso'); clearTimeout(avisoT);
-  a.innerHTML = `<div class="a-monto">${html(p.monto)}</div><div class="a-nombre">${esc(p.nombre)}</div>`;
+  a.innerHTML = `<div class="a-monto">${html(p.monto)}</div><div class="a-nombre">${esc(p.nombre)}</div>${p.codigo ? `<div class="a-cod">Código ${esc(p.codigo)}</div>` : ''}`;
   a.classList.remove('sale', 'on'); a.offsetWidth; a.classList.add('on');
   avisoT = setTimeout(() => { a.classList.add('sale'); setTimeout(() => a.classList.remove('on', 'sale'), 220); }, 9000);
 }
@@ -151,19 +160,20 @@ function agregar(p, hablarAhora) {
   if (Estado.hist.length > 5000) Estado.hist.length = 5000;
   Alm.set('yape_hist', Estado.hist);
   render(hablarAhora ? p.id : undefined);
-  if (hablarAhora) { mostrarAviso(p); hablar(frase(p.nombre, p.monto)); }
+  if (hablarAhora) { mostrarAviso(p); hablar(frase(p.nombre, p.monto, p.codigo)); }
 }
 const probados = new Set();
 function procesar(j) {
   if (j.event !== 'message') return;
   Estado.ultimoId = j.id; Alm.set('yape_ultimo', j.id);
   const x = String(j.message || '').trim().split('|');
-  if (x.length !== 4 || x[0] !== 'YAPE') return;
+  if (x.length < 4 || x[0] !== 'YAPE') return;                     // YAPE|id|nombre|monto[|codigo[|ts]]
   const monto = parseFloat(x[3]); if (isNaN(monto)) return;
-  const ts = (j.time || Date.now() / 1000) * 1000, reciente = Date.now() - ts < 120000;
-  const p = { id: x[1], nombre: x[2], monto, ts };
+  const tsAviso = parseInt(x[5], 10), codigo = /^\d+$/.test(x[4] || '') ? x[4] : '';
+  const ts = !isNaN(tsAviso) ? tsAviso : (j.time || Date.now() / 1000) * 1000, reciente = Date.now() - ts < 120000;
+  const p = { id: x[1], nombre: x[2], monto, codigo, ts };
   if (x[1].startsWith('prueba')) {                     // las pruebas suenan pero no se guardan
-    if (reciente && !probados.has(x[1])) { probados.add(x[1]); mostrarAviso(p); hablar(frase(p.nombre, p.monto)); }
+    if (reciente && !probados.has(x[1])) { probados.add(x[1]); mostrarAviso(p); hablar(frase(p.nombre, p.monto, p.codigo)); }
     return;
   }
   agregar(p, reciente);                                // lo anterior (cuando estuvo apagada) entra sin hablar
@@ -242,4 +252,4 @@ if ('wakeLock' in navigator) {                        // la pantalla de la tiend
   const pedir = () => navigator.wakeLock.request('screen').catch(() => {});
   pedir(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pedir(); });
 }
-setInterval(() => { if ($('v-pagos').classList.contains('visible')) render(); }, 60000);   // "hoy" cambia a medianoche
+setInterval(() => { if ($('v-pagos').classList.contains('visible')) render(); }, 30000);   // "hoy" cambia a medianoche
