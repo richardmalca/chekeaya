@@ -158,11 +158,12 @@ $('voz').onclick = () => {
 
 /* ---------- Aviso grande ---------- */
 let avisoT;
-function mostrarAviso(p) {
+function mostrarAviso(p, esPrueba) {
   const a = $('aviso'); clearTimeout(avisoT);
-  a.innerHTML = `<div class="a-monto">${html(p.monto)}</div><div class="a-nombre">${esc(p.nombre)}</div>${p.codigo ? `<div class="a-cod">Código ${esc(p.codigo)}</div>` : ''}`;
+  a.classList.toggle('prueba', !!esPrueba);
+  a.innerHTML = `${esPrueba ? '<span class="a-tag">Prueba</span>' : ''}<div class="a-monto">${html(p.monto)}</div><div class="a-nombre">${esc(p.nombre)}</div>${p.codigo ? `<div class="a-cod">Código ${esc(p.codigo)}</div>` : ''}`;
   a.classList.remove('sale', 'on'); a.offsetWidth; a.classList.add('on');
-  avisoT = setTimeout(() => { a.classList.add('sale'); setTimeout(() => a.classList.remove('on', 'sale'), 220); }, 9000);
+  avisoT = setTimeout(() => { a.classList.add('sale'); setTimeout(() => a.classList.remove('on', 'sale'), 220); }, esPrueba ? 10000 : 9000);                       // una prueba se quita sola a los 10 segundos
 }
 
 /* ---------- Pagos ---------- */
@@ -185,7 +186,7 @@ function procesar(j) {
   const ts = !isNaN(tsAviso) ? tsAviso : (j.time || Date.now() / 1000) * 1000, reciente = Date.now() - ts < 120000;
   const p = { id: x[1], nombre: x[2], monto, codigo, ts };
   if (x[1].startsWith('prueba')) {                     // las pruebas suenan pero no se guardan
-    if (reciente && !probados.has(x[1])) { probados.add(x[1]); mostrarAviso(p); hablar(frase(p.nombre, p.monto, p.codigo)); }
+    if (reciente && !probados.has(x[1])) { probados.add(x[1]); mostrarAviso(p, true); hablar(frase(p.nombre, p.monto, p.codigo)); }
     return;
   }
   agregar(p, reciente);                                // lo anterior (cuando estuvo apagada) entra sin hablar
