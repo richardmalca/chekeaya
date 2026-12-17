@@ -533,6 +533,7 @@ class MainActivity : Activity() {
         Prefs.p(this).edit().putString("topic", t).putString("tel", telField.text.toString().trim())
             .putString("servidor", servidor).putString("modo", modo).apply()
         // Si cambió el código o el servidor, el receptor deja de escuchar el canal anterior y escucha el nuevo.
+        if (antes != Prefs.servidor(this) + "|" + Prefs.topic(this)) Prefs.p(this).edit().remove("ultimoTiempo").apply()
         if (antes != Prefs.servidor(this) + "|" + Prefs.topic(this) && modo == "receptor")
             try { startForegroundService(Intent(this, ReceptorService::class.java)) } catch (_: Exception) {}
         return true

@@ -3,6 +3,7 @@ package com.lumekostudio.chekeaya
 import android.app.*
 import android.content.*
 import android.os.IBinder
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -23,10 +24,18 @@ class ReceptorService : Service() {
         thread {
             while (activo && g == generacion) {
                 try {
-                    val c = URL("${Prefs.servidor(this)}/${Prefs.topic(this)}/raw").openConnection() as HttpURLConnection
+                    // Si ya se recibió algo antes, se piden también los avisos que llegaron mientras no había conexión.
+                    val desde = Prefs.p(this).getLong("ultimoTiempo", 0L).let { if (it > 0) "?since=$it" else "" }
+                    val c = URL("${Prefs.servidor(this)}/${Prefs.topic(this)}/json$desde").openConnection() as HttpURLConnection
                     conexion = c
                     c.readTimeout = 0; c.connectTimeout = 10000
-                    c.inputStream.bufferedReader().forEachLine { SmsReceiver.procesar(this, it) }
+                    c.inputStream.bufferedReader().forEachLine { linea ->
+                        val j = try { JSONObject(linea) } catch (e: Exception) { return@forEachLine }
+                        if (j.optString("event") != "message") return@forEachLine
+                        val t = j.optLong("time")
+                        if (t > 0) Prefs.p(this).edit().putLong("ultimoTiempo", t).apply()
+                        SmsReceiver.procesar(this, j.optString("message"))
+                    }
                 } catch (e: Exception) { }
                 if (g != generacion) break
                 Thread.sleep(5000) // reintenta

@@ -1,6 +1,8 @@
 package com.lumekostudio.chekeaya
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 
@@ -78,7 +80,7 @@ object Duplicados {
     private const val VENTANA_MS = 8_000L
     private val vistos = HashMap<String, Long>()
 
-    @Synchronized fun repetido(p: Pago, ahora: Long = System.currentTimeMillis()): Boolean {
+    @Synchronized fun repetido(p: Pago, ahora: Long = p.ts): Boolean {
         vistos.entries.removeAll { ahora - it.value > VENTANA_MS }
         val k = "${p.nombre}|${p.monto}|${p.codigo}"
         val antes = vistos[k]; vistos[k] = ahora
@@ -100,35 +102,73 @@ object Diag {
     fun borrar(c: Context) = Prefs.p(c).edit().remove(CLAVE).apply()
 }
 
+/** Frases habladas. Son funciones puras para poder probarlas. */
+object Frases {
+    fun soles(monto: Double): String {
+        val cent = Math.round(monto * 100).toInt(); val s = cent / 100; val c = cent % 100
+        return when {
+            s == 0 -> "$c céntimos"
+            c == 0 -> if (s == 1) "1 sol" else "$s soles"
+            else -> (if (s == 1) "1 sol" else "$s soles") + " con $c céntimos"
+        }
+    }
+
+    fun limpio(n: String) = n.replace("*", "").replace(Regex("\\s+"), " ").trim()
+
+    fun pago(p: Pago): String {
+        val cod = if (p.codigo.isNotEmpty()) ". Código de seguridad ${p.codigo.toCharArray().joinToString(" ")}" else ""
+        return "Recibiste un yape de ${limpio(p.nombre)} de ${soles(p.monto)}$cod"
+    }
+
+    /** Cuando llegan muchos de golpe se dice un solo resumen en vez de leerlos todos. */
+    fun resumen(pagos: List<Pago>, recuperados: Boolean): String {
+        val total = pagos.sumOf { it.monto }
+        return (if (recuperados) "Se recuperaron ${pagos.size} yapes" else "Llegaron ${pagos.size} yapes") + " por un total de ${soles(total)}"
+    }
+}
+
 object Voz {
     private var tts: TextToSpeech? = null
     private var listo = false
     private val cola = ArrayDeque<String>()
     private val vistos = LinkedHashSet<String>()
-    private const val VIEJO_MS = 10 * 60 * 1000L          // un aviso más viejo que esto se guarda, pero no se dice
+    private val ui = Handler(Looper.getMainLooper())
+    private val lote = ArrayList<Pago>()
+    private var ultimaLlegada = 0L
+    private var contexto: Context? = null
 
-    private fun limpio(n: String) = n.replace("*", "").replace(Regex("\\s+"), " ").trim()
+    private const val RECIENTE_MS = 2 * 60_000L          // más viejo que esto: llegó tarde (se recuperó)
+    private const val RACHA_MS = 4_000L                  // pagos con menos tiempo que esto entre sí forman una racha
+    private const val SILENCIO_MS = 2_500L               // se espera este silencio antes de resumir una racha
+    private const val UMBRAL_RESUMEN = 4                 // desde cuántos pagos se dice un resumen
 
-    fun frase(p: Pago): String {
-        val cent = Math.round(p.monto * 100).toInt()
-        val s = cent / 100; val c = cent % 100
-        val m = when {
-            s == 0 -> "$c céntimos"
-            c == 0 -> if (s == 1) "1 sol" else "$s soles"
-            else -> (if (s == 1) "1 sol" else "$s soles") + " con $c céntimos"
-        }
-        val cod = if (p.codigo.isNotEmpty()) ". Código de seguridad ${p.codigo.toCharArray().joinToString(" ")}" else ""
-        return "Recibiste un yape de ${limpio(p.nombre)} de $m$cod"
-    }
+    fun frase(p: Pago) = Frases.pago(p)
 
     @Synchronized fun decir(ctx: Context, p: Pago) {
-        if (!vistos.add(p.id)) return                      // evita repetir (internet + SMS)
-        if (vistos.size > 50) vistos.remove(vistos.first())
+        if (!vistos.add(p.id)) return                    // evita repetir (internet + SMS)
+        if (vistos.size > 300) vistos.remove(vistos.first())
         if (!p.id.startsWith("prueba")) Db.get(ctx).insertar(p, "receptor")
-        if (System.currentTimeMillis() - p.ts > VIEJO_MS) return
-        val f = frase(p)
+        contexto = ctx.applicationContext
+        val ahora = System.currentTimeMillis()
+        val atrasado = ahora - p.ts > RECIENTE_MS
+        // El primero de una racha suena al instante. Los que siguen enseguida (o los que llegaron tarde) se juntan.
+        if (!atrasado && lote.isEmpty() && ahora - ultimaLlegada > RACHA_MS) { ultimaLlegada = ahora; hablar(frase(p)); return }
+        lote.add(p); ultimaLlegada = ahora
+        ui.removeCallbacks(vaciar); ui.postDelayed(vaciar, SILENCIO_MS)
+    }
+
+    private val vaciar = Runnable {
+        val pagos = synchronized(this) { val l = ArrayList(lote); lote.clear(); l }
+        if (pagos.isEmpty()) return@Runnable
+        val ahora = System.currentTimeMillis()
+        if (pagos.size >= UMBRAL_RESUMEN) hablar(Frases.resumen(pagos, recuperados = pagos.all { ahora - it.ts > RECIENTE_MS }))
+        else pagos.forEach { hablar(frase(it)) }
+    }
+
+    private fun hablar(f: String) {
+        val ctx = contexto ?: return
         if (tts == null) {
-            tts = TextToSpeech(ctx.applicationContext) { st ->
+            tts = TextToSpeech(ctx) { st ->
                 if (st == TextToSpeech.SUCCESS) {
                     tts?.language = Locale("es", "PE"); listo = true
                     while (cola.isNotEmpty()) tts?.speak(cola.removeFirst(), TextToSpeech.QUEUE_ADD, null, null)
