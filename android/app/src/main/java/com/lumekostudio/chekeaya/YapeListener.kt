@@ -1,4 +1,4 @@
-package pe.yapeaviso
+package com.lumekostudio.chekeaya
 
 import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService

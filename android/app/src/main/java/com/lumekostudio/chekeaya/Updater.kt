@@ -1,4 +1,4 @@
-package pe.yapeaviso
+package com.lumekostudio.chekeaya
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -19,7 +19,7 @@ import java.security.MessageDigest
 /** Busca versiones nuevas en los Releases de GitHub y las instala desde la propia app. */
 object Updater {
     private const val REPO = "richardmalca/chekeaya"
-    const val ACCION = "pe.yapeaviso.INSTALAR_RESULTADO"
+    const val ACCION = "com.lumekostudio.chekeaya.INSTALAR_RESULTADO"
 
     data class Version(val nombre: String, val url: String, val bytes: Long, val sha256: String?)
 

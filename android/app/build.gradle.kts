@@ -1,8 +1,8 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
-    namespace = "pe.yapeaviso"
+    namespace = "com.lumekostudio.chekeaya"
     compileSdk = 34
-    defaultConfig { applicationId = "pe.yapeaviso"; minSdk = 24; targetSdk = 34; versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1; versionName = (findProperty("versionName") as String?) ?: "1.0" }
+    defaultConfig { applicationId = "com.lumekostudio.chekeaya"; minSdk = 24; targetSdk = 34; versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1; versionName = (findProperty("versionName") as String?) ?: "1.0" }
     signingConfigs {
         create("chekeaya") {
             // Debe ser SIEMPRE la misma clave: Android solo actualiza una app con la clave con la que se instaló.

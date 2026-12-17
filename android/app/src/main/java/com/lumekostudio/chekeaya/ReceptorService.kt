@@ -1,4 +1,4 @@
-package pe.yapeaviso
+package com.lumekostudio.chekeaya
 
 import android.app.*
 import android.content.*

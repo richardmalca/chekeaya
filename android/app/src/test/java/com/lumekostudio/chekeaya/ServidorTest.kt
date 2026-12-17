@@ -1,4 +1,4 @@
-package pe.yapeaviso
+package com.lumekostudio.chekeaya
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

@@ -157,7 +157,7 @@ Escribe su dirección completa, que debe empezar con `https://` (por ejemplo `ht
 
 ## Limitaciones conocidas
 
-- El texto de las notificaciones de Yape no es público y puede cambiar. El lector está probado con el formato actual (*«Jaime Mal\* te envió un pago por S/.0.1. El cód. de seguridad es 578»*), pero si Yape lo modifica hay que ajustarlo. Si un pago no suena, revisa el lector en `android/app/src/main/java/pe/yapeaviso/Core.kt` (`Parser`).
+- El texto de las notificaciones de Yape no es público y puede cambiar. El lector está probado con el formato actual (*«Jaime Mal\* te envió un pago por S/.0.1. El cód. de seguridad es 578»*), pero si Yape lo modifica hay que ajustarlo. Si un pago no suena, revisa el lector en `android/app/src/main/java/com/lumekostudio/chekeaya/Core.kt` (`Parser`).
 - El respaldo por SMS necesita señal de celular y consume SMS de tu plan.
 - Algunas marcas de Android detienen las apps en segundo plano; quita el ahorro de batería a ChekeaYa en el celular de la tienda.
 - El historial de la PC y el del celular son independientes.
