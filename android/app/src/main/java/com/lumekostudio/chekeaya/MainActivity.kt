@@ -2,6 +2,7 @@ package com.lumekostudio.chekeaya
 
 import android.Manifest
 import android.app.Activity
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +10,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -73,6 +76,7 @@ class MainActivity : Activity() {
     private var LINE = 0; private var SEG = 0; private var SEGSEL = 0; private var ACENTO = 0
     private var OK = 0; private var FALTA = 0; private var BTN_FONDO = 0; private var BTN_TEXTO = 0
     private var oscuro = false
+    private var CARD = 0
 
     private val INTER by lazy { Typeface.createFromAsset(assets, "fonts/Inter.ttf") }
     private val SALIDA = PathInterpolator(0.23f, 1f, 0.32f, 1f)
@@ -144,11 +148,11 @@ class MainActivity : Activity() {
         if (oscuro) {
             PAPEL = 0xFF0E0E10.toInt(); INK = 0xFFF2F1EE.toInt(); MUTED = 0xFFA3A0AB.toInt(); HINT = 0xFF8C8995.toInt()
             LINE = 0xFF2A2A31.toInt(); SEG = 0xFF1C1C21.toInt(); SEGSEL = 0xFF34343C.toInt(); ACENTO = 0xFFC9A0EE.toInt()
-            OK = 0xFF4CC38F.toInt(); FALTA = 0xFFE87D63.toInt(); BTN_FONDO = 0xFFF2F1EE.toInt(); BTN_TEXTO = 0xFF0E0E10.toInt()
+            OK = 0xFF4CC38F.toInt(); FALTA = 0xFFE87D63.toInt(); BTN_FONDO = 0xFFF2F1EE.toInt(); BTN_TEXTO = 0xFF0E0E10.toInt(); CARD = 0xFF1B1B20.toInt()
         } else {
             PAPEL = 0xFFF5F3EE.toInt(); INK = 0xFF1A1820.toInt(); MUTED = 0xFF67636F.toInt(); HINT = 0xFF8B8794.toInt()
             LINE = 0xFFE2DED5.toInt(); SEG = 0xFFEAE6DD.toInt(); SEGSEL = 0xFFFFFFFF.toInt(); ACENTO = 0xFF6B2D8C.toInt()
-            OK = 0xFF2F7D5B.toInt(); FALTA = 0xFFB4492F.toInt(); BTN_FONDO = 0xFF1A1820.toInt(); BTN_TEXTO = 0xFFFFFFFF.toInt()
+            OK = 0xFF2F7D5B.toInt(); FALTA = 0xFFB4492F.toInt(); BTN_FONDO = 0xFF1A1820.toInt(); BTN_TEXTO = 0xFFFFFFFF.toInt(); CARD = 0xFFFFFFFF.toInt()
         }
         window.statusBarColor = PAPEL; window.navigationBarColor = PAPEL
         @Suppress("DEPRECATION")
@@ -398,11 +402,11 @@ class MainActivity : Activity() {
         }, lp(top = 8))
 
         c.addView(txt("Historial", 12f, MUTED, 500), lp(top = 30))
-        var confirmar = false
         val borrar = txt("Borrar historial de pagos", 15f, FALTA, 600).apply { setPadding(0, dp(16), 0, dp(16)) }
         borrar.setOnClickListener {
-            if (!confirmar) { confirmar = true; borrar.text = "Toca de nuevo para borrar todo (no se puede deshacer)" }
-            else { Db.get(this).borrarTodo(); Diag.borrar(this); refrescarDiag(); confirmar = false; borrar.text = "Historial borrado" }
+            modal("¿Borrar el historial?", "Se eliminarán todos los pagos guardados en este celular. No se puede deshacer.", "Borrar", peligro = true) {
+                Db.get(this).borrarTodo(); Diag.borrar(this); refrescarDiag(); snack("Historial borrado")
+            }
         }
         presionable(borrar); c.addView(linea().apply { layoutParams = lp(top = 12, h = 2) }); c.addView(borrar, lp()); c.addView(linea())
 
@@ -503,12 +507,9 @@ class MainActivity : Activity() {
         fila.addView(copiar, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
         box.addView(fila, lp(top = 10))
 
-        generar.setOnClickListener {
-            e.setText(nuevoCodigo())
-            if (animar()) { e.alpha = 0f; e.translationY = dp(6).toFloat(); e.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(SALIDA).start() }
-        }
+        generar.setOnClickListener { pedirGenerar() }
         copiar.setOnClickListener { copiarCodigo(copiar) }
-        fun ajustar() { val vacio = e.text.isNullOrBlank(); copiar.alpha = if (vacio) 0.4f else 1f; copiar.isEnabled = !vacio }
+        fun ajustar() { val vacio = e.text.isNullOrBlank(); copiar.alpha = if (vacio) 0.4f else 1f; copiar.isEnabled = !vacio; generar.text = if (vacio) "Generar" else "Regenerar" }
         e.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) = ajustar()
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -540,12 +541,12 @@ class MainActivity : Activity() {
         if (!::topicField.isInitialized) return false
         val t = topicField.text.toString().trim()
         if (t.length < 8) {
-            if (!silencioso) Toast.makeText(this, "El código debe tener 8 o más letras o números", Toast.LENGTH_LONG).show()
+            if (!silencioso) snack("El código debe tener 8 o más letras o números")
             return false
         }
         val servidor = Servidor.normalizar(servidorField.text.toString())
         if (servidor == null) {
-            if (!silencioso) Toast.makeText(this, "El servidor debe empezar con https://", Toast.LENGTH_LONG).show()
+            if (!silencioso) snack("El servidor debe empezar con https://")
             return false
         }
         val antes = Prefs.servidor(this) + "|" + Prefs.topic(this)
@@ -561,9 +562,7 @@ class MainActivity : Activity() {
     private fun activar() {
         if (!guardar()) return
         if (modo == "emisor") {
-            if (!permiso(Manifest.permission.SEND_SMS)) requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 1)
-            if (!listenerActivo()) startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            else Toast.makeText(this, "Emisor listo", Toast.LENGTH_SHORT).show()
+            activarEmisorAuto()
         } else {
             requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.POST_NOTIFICATIONS), 2)
             startForegroundService(Intent(this, ReceptorService::class.java))
@@ -582,19 +581,100 @@ class MainActivity : Activity() {
                 c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 6000; c.readTimeout = 6000
                 c.outputStream.use { it.write(msg.toByteArray()) }; c.responseCode in 200..299
             } catch (e: Exception) { false }
-            runOnUiThread { Toast.makeText(this, if (ok) "Prueba enviada" else "Sin internet: no se pudo enviar", Toast.LENGTH_LONG).show() }
+            runOnUiThread { snack(if (ok) "Prueba enviada" else "Sin internet: no se pudo enviar") }
         }
     }
 
-    /** Emisor: genera el código, lo guarda y lo copia para pegarlo en el receptor. Receptor: lleva a donde se pega. */
+    /** Banner de Pagos: emisor genera el código; receptor va a donde se pega. */
     private fun accionDeCodigo() {
-        if (modo == "emisor") {
-            val codigo = nuevoCodigo(); topicField.setText(codigo); guardar(silencioso = true)
-            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Código del canal", codigo))
-            Toast.makeText(this, "Código generado y copiado: pégalo en el receptor", Toast.LENGTH_LONG).show()
-            refrescarEstado()
-        }
+        if (modo == "emisor") generarCodigo()
         seleccionar(1)
+    }
+
+    /** Si ya hay código, regenerarlo deja de funcionar el anterior en todos los receptores: se pide confirmar. */
+    private fun pedirGenerar() {
+        if (topicField.text.isNullOrBlank()) generarCodigo()
+        else modal("¿Regenerar el código?", "El código actual dejará de funcionar. Tendrás que pegar el nuevo en el receptor.", "Regenerar", peligro = true) { generarCodigo() }
+    }
+
+    private fun generarCodigo() {
+        val codigo = nuevoCodigo(); topicField.setText(codigo)
+        if (animar()) { topicField.alpha = 0f; topicField.translationY = dp(6).toFloat(); topicField.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(SALIDA).start() }
+        guardar(silencioso = true)
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Código del canal", codigo))
+        snack("Código generado y copiado: pégalo en el receptor")
+        refrescarEstado(); refrescarCanal()
+        if (modo == "emisor") activarEmisorAuto()
+    }
+
+    /** El emisor se activa solo. Lo único que Android no deja hacer por la app es encender "Acceso a notificaciones". */
+    private fun activarEmisorAuto() {
+        if (!guardar()) return
+        if (listenerActivo()) {
+            if (!permiso(Manifest.permission.SEND_SMS)) requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 1)
+            snack("Emisor activo"); refrescarEstado(); return
+        }
+        modal("Un paso más para activar el emisor", "Activa ChekeaYa en “Acceso a notificaciones” para que pueda leer tus Yape.", "Abrir ajustes", cancelar = "Ahora no") {
+            if (!permiso(Manifest.permission.SEND_SMS)) requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 1)
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+    }
+
+    // ---------- Ventanas y avisos propios (no usan el diseño nativo de Android) ----------
+    private var snackView: TextView? = null
+    private val snackOculta = Runnable { snackView?.animate()?.alpha(0f)?.translationY(dp(10).toFloat())?.setDuration(180)?.start() }
+
+    /** Aviso corto flotante, con el diseño de la app. */
+    private fun snack(texto: String) {
+        val v = snackView ?: txt("", 14f, BTN_TEXTO, 500).apply {
+            background = fondo(BTN_FONDO, 14); setPadding(dp(20), dp(14), dp(20), dp(14)); alpha = 0f; elevation = dp(8).toFloat()
+            gravity = Gravity.CENTER; maxWidth = (resources.displayMetrics.widthPixels * 0.88f).toInt()
+            addContentView(this, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(92) })
+        }.also { snackView = it }
+        v.text = texto; v.removeCallbacks(snackOculta)
+        v.translationY = dp(10).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(SALIDA).start()
+        v.postDelayed(snackOculta, 2800)
+    }
+
+    /** Ventana de confirmación con el diseño de la app. [peligro] pinta el botón principal en rojo. */
+    private fun modal(titulo: String, mensaje: String, confirmar: String, cancelar: String? = "Cancelar", peligro: Boolean = false, alConfirmar: () -> Unit) {
+        val dlg = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dlg.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setDimAmount(0f); setWindowAnimations(0); setLayout(MATCH_PARENT, MATCH_PARENT) }
+        dlg.setCancelable(false)
+        val raiz = FrameLayout(this)
+        val scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+        raiz.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+        val tarjeta = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = fondo(CARD, 24); setPadding(dp(24), dp(26), dp(24), dp(20)); elevation = dp(12).toFloat()
+        }
+        tarjeta.addView(txt(titulo, 20f, INK, 600).apply { letterSpacing = -0.02f })
+        tarjeta.addView(txt(mensaje, 15f, MUTED).apply { setLineSpacing(0f, 1.15f) }, lp(top = 10))
+        val fila = LinearLayout(this)
+        fun boton(t: String, fondoColor: Int, textoColor: Int) = txt(t, 15f, textoColor, 600).apply { gravity = Gravity.CENTER; background = fondo(fondoColor, 14); presionable(this) }
+        var cerrando = false
+        fun cerrar(despues: (() -> Unit)?) {
+            if (cerrando) return; cerrando = true
+            val fin = { dlg.dismiss(); despues?.invoke(); Unit }
+            if (!animar()) { fin(); return }
+            scrim.animate().alpha(0f).setDuration(150).start()
+            tarjeta.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(150).setInterpolator(SALIDA).withEndAction { fin() }.start()   // salir es más rápido que entrar
+        }
+        if (cancelar != null) fila.addView(boton(cancelar, if (oscuro) LINE else SEG, INK).apply { setOnClickListener { cerrar(null) } },
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(6) })
+        fila.addView(boton(confirmar, if (peligro) FALTA else BTN_FONDO, if (peligro) 0xFFFFFFFF.toInt() else BTN_TEXTO).apply { setOnClickListener { cerrar(alConfirmar) } },
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = if (cancelar != null) dp(6) else 0 })
+        tarjeta.addView(fila, lp(top = 24))
+        raiz.addView(tarjeta, FrameLayout.LayoutParams(minOf((resources.displayMetrics.widthPixels * 0.88f).toInt(), dp(380)), WRAP_CONTENT, Gravity.CENTER))
+
+        scrim.setOnClickListener { cerrar(null) }
+        dlg.setOnKeyListener { _, k, e -> if (k == android.view.KeyEvent.KEYCODE_BACK && e.action == android.view.KeyEvent.ACTION_UP) { cerrar(null); true } else false }
+        dlg.setContentView(raiz); dlg.show()
+        if (animar()) {
+            tarjeta.alpha = 0f; tarjeta.scaleX = 0.96f; tarjeta.scaleY = 0.96f; tarjeta.translationY = dp(8).toFloat()
+            scrim.animate().alpha(0.55f).setDuration(200).start()
+            tarjeta.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(260).setInterpolator(SALIDA).start()
+        } else scrim.alpha = 0.55f
     }
 
     // ---------- Diagnóstico: el texto real que manda Yape ----------
@@ -602,9 +682,9 @@ class MainActivity : Activity() {
 
     private fun copiarDiagnostico() {
         val todo = Diag.ultimas(this).joinToString("\n\n")
-        if (todo.isEmpty()) { Toast.makeText(this, "Todavía no llegó ninguna notificación de Yape", Toast.LENGTH_SHORT).show(); return }
+        if (todo.isEmpty()) { snack("Todavía no llegó ninguna notificación de Yape"); return }
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Notificaciones de Yape", todo))
-        Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
+        snack("Copiado")
     }
 
     // ---------- Actualizaciones (Releases de GitHub) ----------
@@ -635,7 +715,7 @@ class MainActivity : Activity() {
         val v = nueva ?: return
         if (descargando) return
         if (!Updater.puedeInstalar(this)) {
-            Toast.makeText(this, "Permite instalar desde ChekeaYa y vuelve a tocar Actualizar", Toast.LENGTH_LONG).show()
+            snack("Permite instalar desde ChekeaYa y vuelve a tocar Actualizar")
             Updater.pedirPermiso(this); return
         }
         descargando = true; bannerBtn.alpha = 0.4f; bannerBtn.isEnabled = false
@@ -645,7 +725,7 @@ class MainActivity : Activity() {
                 runOnUiThread { bannerTxt.text = "Instalando…" }
                 Updater.instalar(this, apk)
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, "No se pudo actualizar: ${e.message}", Toast.LENGTH_LONG).show() }
+                runOnUiThread { snack("No se pudo actualizar: ${e.message}") }
             } finally {
                 descargando = false
                 runOnUiThread { bannerBtn.alpha = 1f; bannerBtn.isEnabled = true; nueva?.let { bannerTxt.text = "Versión ${it.nombre} disponible" } }
