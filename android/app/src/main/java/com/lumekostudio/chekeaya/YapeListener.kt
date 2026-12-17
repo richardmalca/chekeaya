@@ -18,16 +18,20 @@ class YapeListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         Enviador.enviarPendientes(this)                              // por si quedaron pagos sin enviar
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        red = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { Enviador.enviarPendientes(this@YapeListener) }   // volvió el internet
-        }.also { cm.registerDefaultNetworkCallback(it) }
+        // El aviso de "volvió el internet" es un extra: si falla, el lector NO debe caerse (queda el reintento cada minuto).
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            red = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { Enviador.enviarPendientes(this@YapeListener) }   // volvió el internet
+            }.also { cm.registerDefaultNetworkCallback(it) }
+        } catch (e: Exception) { red = null }
         ui.removeCallbacks(reintento); ui.postDelayed(reintento, 60_000)
     }
 
     override fun onListenerDisconnected() {
         ui.removeCallbacks(reintento)
-        red?.let { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) }; red = null
+        try { red?.let { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } } catch (_: Exception) {}
+        red = null
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

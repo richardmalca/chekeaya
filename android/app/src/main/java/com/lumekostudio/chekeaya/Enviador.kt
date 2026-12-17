@@ -40,7 +40,7 @@ object Enviador {
     /** Envía todo lo pendiente. Se puede llamar muchas veces: si ya hay una tanda en curso no hace nada. */
     fun enviarPendientes(c: Context) {
         val app = c.applicationContext
-        if (enCurso) return
+        if (enCurso || Prefs.topic(app).isBlank()) return        // sin código no hay a dónde enviar: los pagos quedan en la cola
         enCurso = true
         hilo.execute {
             try {

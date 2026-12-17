@@ -20,7 +20,8 @@ object Prefs {
     fun p(c: Context) = c.getSharedPreferences("yape", Context.MODE_PRIVATE)
     fun topic(c: Context) = p(c).getString("topic", "") ?: ""
     fun telTienda(c: Context) = p(c).getString("tel", "") ?: ""
-    fun modo(c: Context) = p(c).getString("modo", "") ?: ""
+    /** Emisor por defecto: así el lector funciona desde el primer momento, sin tener que tocar nada. */
+    fun modo(c: Context) = (p(c).getString("modo", "") ?: "").ifEmpty { "emisor" }
     /** Servidor ntfy donde viajan los avisos. Vacío = el público. */
     fun servidor(c: Context) = (p(c).getString("servidor", "") ?: "").ifBlank { Servidor.PREDETERMINADO }
 }
