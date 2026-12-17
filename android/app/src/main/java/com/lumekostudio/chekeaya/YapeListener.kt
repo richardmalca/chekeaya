@@ -35,8 +35,12 @@ class YapeListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (Prefs.modo(this) != "emisor") return
         if (!(sbn.packageName.contains("yape", true) || sbn.packageName.contains("bcp", true))) return
+        if (Prefs.modo(this) != "emisor") {                                          // que quede rastro en Diagnóstico
+            val e = sbn.notification.extras
+            Diag.registrar(this, e.getCharSequence("android.title")?.toString() ?: "", e.getCharSequence("android.text")?.toString() ?: "", "", "ignorada: este celular está en modo Receptor")
+            return
+        }
         val ahora = System.currentTimeMillis()
         if (ahora - sbn.postTime > 10 * 60 * 1000L) return                           // aviso viejo: no se reenvía
 

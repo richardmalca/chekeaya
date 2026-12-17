@@ -57,7 +57,10 @@ object Updater {
         return null
     }
 
-    fun descargar(c: Context, v: Version, progreso: (Int) -> Unit): File {
+    /** Avisa a la pantalla si Android no pudo instalar (cancelado por el usuario, firma distinta…). */
+    @Volatile var alResultado: ((String) -> Unit)? = null
+
+    fun descargar(c: Context, v: Version, cancelado: () -> Boolean = { false }, progreso: (Int) -> Unit): File {
         val destino = File(c.cacheDir, "actualizacion.apk"); destino.delete()
         val con = URL(v.url).openConnection() as HttpURLConnection
         con.setRequestProperty("User-Agent", "ChekeaYa"); con.connectTimeout = 10000; con.readTimeout = 20000
@@ -67,6 +70,7 @@ object Updater {
             destino.outputStream().use { o ->
                 val buf = ByteArray(32 * 1024); var leidos = 0L; var n: Int; var ultimo = -1
                 while (i.read(buf).also { n = it } >= 0) {
+                    if (cancelado()) { destino.delete(); throw IOException("cancelado") }
                     o.write(buf, 0, n); md.update(buf, 0, n); leidos += n
                     if (total > 0) { val p = (leidos * 100 / total).toInt().coerceAtMost(100); if (p != ultimo) { ultimo = p; progreso(p) } }
                 }
@@ -103,7 +107,12 @@ class InstalarReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             PackageInstaller.STATUS_SUCCESS -> {}                       // Android reinicia la app solo
-            else -> Toast.makeText(c, "No se pudo actualizar: " + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""), Toast.LENGTH_LONG).show()
+            else -> {
+                val msg = if (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_FAILURE_ABORTED) "Cancelaste la instalación."
+                          else i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android no pudo instalarla."
+                val aviso = Updater.alResultado
+                if (aviso != null) aviso(msg) else Toast.makeText(c, "No se pudo actualizar: $msg", Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

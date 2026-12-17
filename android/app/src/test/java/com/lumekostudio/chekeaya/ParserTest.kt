@@ -18,6 +18,12 @@ class ParserTest {
         assertEquals(t0, p.ts)
     }
 
+    @Test fun notificacionDeOtroCelularConEspacioYDosPuntos() {
+        // Texto real: "S/ 0.5" (con espacio) y "es: 324" (con dos puntos)
+        val p = Parser.parse("Confirmación de Pago", "Alicia Mal* te envió un pago por S/ 0.5. El cód. de seguridad es: 324", t0)!!
+        assertEquals("Alicia Mal*", p.nombre); assertEquals(0.5, p.monto, 0.0); assertEquals("324", p.codigo)
+    }
+
     @Test fun montosEnDistintosFormatos() {
         fun m(s: String) = Parser.parse("Confirmación de Pago", "Ana Ruiz* te envió un pago por $s. El cód. de seguridad es 123", t0)!!.monto
         assertEquals(3.40, m("S/.3.40"), 0.0001)

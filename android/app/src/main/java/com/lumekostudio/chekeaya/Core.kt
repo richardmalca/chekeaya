@@ -53,7 +53,7 @@ object Servidor {
 
 object Parser {
     private val montoRx = Regex("""S/\.?\s?(\d[\d.,]*\d|\d)""")
-    private val codigoRx = Regex("""c[óo]d(?:igo|\.)?\s+de\s+seguridad\s*(?:es|:)?\s*(\d{2,8})""", RegexOption.IGNORE_CASE)
+    private val codigoRx = Regex("""c[óo]d(?:igo|\.)?\s+de\s+seguridad\s*(?:es)?\s*:?\s*(\d{2,8})""", RegexOption.IGNORE_CASE)
     private val nombreRx = listOf(
         Regex("""^(.+?)\s+te\s+(?:envi|yape|hizo|mand)""", RegexOption.IGNORE_CASE),
         Regex("""de\s+([^.]+?)(?:\s+por|\s+S/|$)""", RegexOption.IGNORE_CASE))

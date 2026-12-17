@@ -104,6 +104,45 @@ class IconoSvg(c: Context, trazo: String, private var color: Int, ancho: Float =
     override fun onDraw(cv: Canvas) { cv.scale(width / 24f, height / 24f); p.color = color; cv.drawPath(ruta, p) }
 }
 
+/** Barra de progreso con degradado. Determinada (0..1, con animación suave) o indeterminada (franja que recorre). */
+class ProgresoBarra(c: Context, private val pista: Int) : View(c) {
+    private var mostrado = 0f
+    private var indet = false
+    private var fase = 0f
+    private var anim: android.animation.ValueAnimator? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun poner(v: Float) {
+        indet = false
+        val t = v.coerceIn(0f, 1f); anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(mostrado, t).apply {
+            duration = 220; addUpdateListener { mostrado = it.animatedValue as Float; invalidate() }; start()
+        }
+    }
+    fun indeterminada() {
+        indet = true; anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { fase = it.animatedValue as Float; invalidate() }; start()
+        }
+    }
+    override fun onDetachedFromWindow() { anim?.cancel(); super.onDetachedFromWindow() }
+
+    override fun onDraw(cv: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val r = h / 2
+        val caja = android.graphics.RectF(0f, 0f, w, h)
+        p.shader = null; p.color = pista; cv.drawRoundRect(caja, r, r, p)
+        p.shader = android.graphics.LinearGradient(0f, 0f, w, 0f, 0xFF8B3DFF.toInt(), 0xFF4F7CFF.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        if (indet) {
+            val largo = w * 0.35f; val x = (fase * (w + largo)) - largo
+            cv.save(); cv.clipPath(Path().apply { addRoundRect(caja, r, r, Path.Direction.CW) })
+            cv.drawRoundRect(android.graphics.RectF(x, 0f, x + largo, h), r, r, p); cv.restore()
+        } else if (mostrado > 0f) {
+            cv.drawRoundRect(android.graphics.RectF(0f, 0f, maxOf(w * mostrado, h), h), r, r, p)
+        }
+    }
+}
+
 class MainActivity : Activity() {
     private var PAPEL = 0; private var INK = 0; private var MUTED = 0; private var HINT = 0
     private var LINE = 0; private var SEG = 0; private var SEGSEL = 0; private var ACENTO = 0
@@ -878,26 +917,102 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun mb(bytes: Long) = String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
+
+    /** Frases claras para los errores más comunes en vez del texto técnico. */
+    private fun mensajeDeError(e: Exception) = when {
+        e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException -> "No hay conexión. Revisa tu internet e inténtalo de nuevo."
+        e.message?.contains("no coincide") == true -> "El archivo descargado no coincide con el original. Inténtalo otra vez."
+        else -> e.message?.takeIf { it.isNotBlank() } ?: "Ocurrió un problema inesperado."
+    }
+
+    /** Panel de actualización: descarga con progreso real, instalación y errores con reintento. */
     private fun actualizarApp() {
         val v = nueva ?: return
         if (descargando) return
         if (!Updater.puedeInstalar(this)) {
-            snack("Permite instalar desde ChekeaYa y vuelve a tocar Actualizar")
-            Updater.pedirPermiso(this); return
+            modal("Falta un permiso", "Android necesita tu permiso para que ChekeaYa instale su propia actualización. Actívalo y vuelve a tocar Actualizar.", "Abrir ajustes", cancelar = "Ahora no") { Updater.pedirPermiso(this) }
+            return
         }
-        descargando = true; bannerBtn.alpha = 0.4f; bannerBtn.isEnabled = false
-        thread {
-            try {
-                val apk = Updater.descargar(this, v) { p -> runOnUiThread { bannerTxt.text = "Descargando $p%" } }
-                runOnUiThread { bannerTxt.text = "Instalando…" }
-                Updater.instalar(this, apk)
-            } catch (e: Exception) {
-                runOnUiThread { snack("No se pudo actualizar: ${e.message}") }
-            } finally {
-                descargando = false
-                runOnUiThread { bannerBtn.alpha = 1f; bannerBtn.isEnabled = true; nueva?.let { bannerTxt.text = "Versión ${it.nombre} disponible" } }
+        val dlg = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dlg.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setDimAmount(0f); setWindowAnimations(0); setLayout(MATCH_PARENT, MATCH_PARENT) }
+        dlg.setCancelable(false)
+        val raiz = FrameLayout(this)
+        val scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+        raiz.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+        val tarjeta = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = fondo(CARD, 24); setPadding(dp(24), dp(26), dp(24), dp(22)); elevation = dp(12).toFloat() }
+        val icono = FrameLayout(this)
+        val titulo = txt("Actualizando a ${v.nombre}", 20f, INK, 600).apply { letterSpacing = -0.02f }
+        val sub = txt("Descargando…", 15f, MUTED)
+        val pct = txt("0%", 46f, INK, 600).apply { includeFontPadding = false; letterSpacing = -0.03f; fontFeatureSettings = "tnum" }
+        val barra = ProgresoBarra(this, if (oscuro) LINE else SEG)
+        val detalle = txt(if (v.bytes > 0) "0.0 de ${mb(v.bytes)}" else "", 13f, MUTED).apply { fontFeatureSettings = "tnum" }
+        val fila = LinearLayout(this)
+        fun boton(t: String, primario: Boolean) = txt(t, 15f, if (primario) 0xFFFFFFFF.toInt() else INK, 600).apply {
+            gravity = Gravity.CENTER; background = if (primario) fondoPrimario(14) else fondo(if (oscuro) LINE else SEG, 14); presionable(this)
+        }
+        val cancelar = boton("Cancelar", false)
+        val reintentar = boton("Reintentar", true).apply { visibility = View.GONE }
+        fila.addView(cancelar, LinearLayout.LayoutParams(0, dp(52), 1f)); fila.addView(reintentar, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(10) })
+
+        fun pintarIcono(mal: Boolean) { icono.removeAllViews(); icono.addView(if (mal) tileMal(Trazos.ALERTA) else tileAcento(Trazos.REGENERAR)) }
+        pintarIcono(false)
+        tarjeta.addView(icono, LinearLayout.LayoutParams(dp(42), dp(42)))
+        tarjeta.addView(titulo, lp(top = 16)); tarjeta.addView(sub, lp(top = 4))
+        tarjeta.addView(pct, lp(top = 22)); tarjeta.addView(barra, lp(top = 14, h = dp(8))); tarjeta.addView(detalle, lp(top = 10))
+        tarjeta.addView(fila, lp(top = 24))
+        raiz.addView(tarjeta, FrameLayout.LayoutParams(minOf((resources.displayMetrics.widthPixels * 0.88f).toInt(), dp(380)), WRAP_CONTENT, Gravity.CENTER))
+
+        var cancelado = false
+        var cerrando = false
+        fun cerrar() {
+            if (cerrando) return; cerrando = true; Updater.alResultado = null
+            val fin = { if (dlg.isShowing) dlg.dismiss(); Unit }
+            if (!animar()) { fin(); return }
+            scrim.animate().alpha(0f).setDuration(150).start()
+            tarjeta.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(150).setInterpolator(SALIDA).withEndAction { fin() }.start()
+        }
+        fun mostrarError(msg: String) {
+            if (cerrando) return
+            pintarIcono(true); titulo.text = "No se pudo actualizar"; sub.text = msg
+            pct.visibility = View.GONE; barra.visibility = View.GONE; detalle.visibility = View.GONE
+            cancelar.text = "Cerrar"; reintentar.visibility = View.VISIBLE
+        }
+        fun iniciar() {
+            descargando = true; cancelado = false
+            pintarIcono(false); titulo.text = "Actualizando a ${v.nombre}"; sub.text = "Descargando…"
+            pct.visibility = View.VISIBLE; barra.visibility = View.VISIBLE; detalle.visibility = View.VISIBLE
+            pct.text = "0%"; barra.poner(0f); cancelar.text = "Cancelar"; cancelar.visibility = View.VISIBLE; reintentar.visibility = View.GONE
+            Updater.alResultado = { msg -> runOnUiThread { descargando = false; mostrarError(msg) } }
+            thread {
+                try {
+                    val apk = Updater.descargar(this, v, { cancelado }) { p ->
+                        runOnUiThread {
+                            pct.text = "$p%"; barra.poner(p / 100f)
+                            if (v.bytes > 0) detalle.text = "${mb(v.bytes * p / 100)} de ${mb(v.bytes)}"
+                            if (p >= 100) sub.text = "Verificando…"
+                        }
+                    }
+                    runOnUiThread { pct.text = "Listo"; barra.indeterminada(); sub.text = "Instalando…"; detalle.text = "Confirma en la ventana de Android"; cancelar.visibility = View.GONE }
+                    Updater.instalar(this, apk)
+                } catch (e: Exception) {
+                    descargando = false
+                    runOnUiThread { if (cancelado) cerrar() else mostrarError(mensajeDeError(e)) }
+                }
             }
         }
+        cancelar.setOnClickListener { if (reintentar.visibility == View.VISIBLE) cerrar() else { cancelado = true; cerrar() } }
+        reintentar.setOnClickListener { iniciar() }
+        dlg.setOnKeyListener { _, k, e -> if (k == android.view.KeyEvent.KEYCODE_BACK && e.action == android.view.KeyEvent.ACTION_UP) { cancelar.performClick(); true } else false }
+        dlg.setOnDismissListener { Updater.alResultado = null; if (cancelado) descargando = false }
+        dlg.setContentView(raiz); dlg.show()
+        if (animar()) {
+            tarjeta.alpha = 0f; tarjeta.scaleX = 0.96f; tarjeta.scaleY = 0.96f; tarjeta.translationY = dp(8).toFloat()
+            scrim.animate().alpha(0.55f).setDuration(200).start()
+            tarjeta.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(260).setInterpolator(SALIDA).start()
+        } else scrim.alpha = 0.55f
+        iniciar()
     }
 
     override fun onResume() {
