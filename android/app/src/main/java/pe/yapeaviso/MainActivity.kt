@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private lateinit var topicField: EditText
     private lateinit var telField: EditText
     private lateinit var servidorField: EditText
+    private lateinit var pruebaBtn: TextView
     private lateinit var heroLabel: TextView
     private lateinit var heroMonto: TextView
     private lateinit var heroDetalle: TextView
@@ -336,8 +337,8 @@ class MainActivity : Activity() {
             background = fondo(BTN_FONDO, 16); setOnClickListener { activar() }
         }
         presionable(botonCanal); c.addView(botonCanal, lp(top = 18, h = dp(56)))
-        val prueba = txt("Enviar aviso de prueba", 14f, ACENTO, 600).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)); setOnClickListener { probar() } }
-        presionable(prueba); c.addView(prueba, lp())
+        pruebaBtn = txt("Enviar aviso de prueba", 14f, ACENTO, 600).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)); setOnClickListener { probar() } }
+        presionable(pruebaBtn); c.addView(pruebaBtn, lp())
 
         servidorField = EditText(this).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         c.addView(campo("Servidor de avisos", servidorField, Prefs.p(this).getString("servidor", "") ?: "", Servidor.PREDETERMINADO), lp(top = 22))
@@ -347,6 +348,7 @@ class MainActivity : Activity() {
         if (!::estadoCanal.isInitialized) return
         telBox.visibility = if (modo == "emisor") View.VISIBLE else View.GONE
         botonCanal.text = if (modo == "emisor") "Activar emisor" else "Activar receptor"
+        pruebaBtn.visibility = if (modo == "emisor") View.VISIBLE else View.GONE      // el receptor solo recibe
         estadoCanal.removeAllViews()
         fun fila(n: String, ok: Boolean, tap: () -> Unit) {
             val f = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(15), 0, dp(15)); setOnClickListener { tap() } }

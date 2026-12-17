@@ -215,11 +215,6 @@ function detener(silencioso) {
   if (!silencioso) { Estado.escuchando = false; $('escuchar').textContent = 'Empezar a escuchar'; estado(false, 'Detenido'); }
 }
 $('escuchar').onclick = () => { marcarInteraccion(); if (Estado.escuchando) detener(); else { guardarCodigo(); conectar(); } };
-$('prueba').onclick = () => {
-  guardarCodigo(); const t = Estado.codigo.trim(); if (t.length < 8) return toast('Primero escribe el código');
-  fetch(`${base()}/${encodeURIComponent(t)}`, { method: 'POST', body: `YAPE|prueba${Date.now().toString(36)}|Juan Pérez|3.40` })
-    .then(r => toast(r.ok ? 'Prueba enviada' : 'No se pudo enviar')).catch(() => toast('Sin internet'));
-};
 
 /* ---------- Código del canal (se pega el del celular) ---------- */
 function guardarCodigo() { Estado.codigo = $('codigo').value.replace(/\s+/g, ''); $('codigo').value = Estado.codigo; Alm.set('yape_codigo', Estado.codigo); }

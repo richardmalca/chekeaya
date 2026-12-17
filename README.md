@@ -69,7 +69,7 @@ La carpeta [`docs/`](docs) es una página estática: no necesita compilar nada.
 1. Abre la página en Chrome o Edge y ve a **Canal**.
 2. Toca **Pegar código** (o pega con Ctrl+V en el cuadro): copia antes el código desde la app del celular. En cuanto el código es válido, empieza a escuchar solo.
 3. Haz un clic en la página para activar la voz: los navegadores lo exigen antes de hablar.
-4. Toca **Enviar aviso de prueba**: la PC debe decir el pago en voz alta.
+4. Para probarlo, en el celular emisor toca **Enviar aviso de prueba** (pestaña **Canal**): la PC debe decir el pago en voz alta. La web es siempre receptor: solo escucha, no envía avisos.
 
 > Truco: puedes guardar la página con el código ya puesto añadiendo `#tu-codigo` al final de la dirección.
 
@@ -108,6 +108,7 @@ En macOS o Linux usa `./gradlew`. También puedes abrir la carpeta `android/` co
 1. En ambos, abre **Canal**. En uno toca **Generar** y luego **Copiar**; en el otro pega el mismo código.
 2. **Celular con Yape:** elige *Emisor*, escribe el teléfono de la tienda (para el SMS de respaldo), toca **Activar emisor**, acepta el permiso de SMS y activa *ChekeaYa* en **Acceso a notificaciones**.
 3. **Celular de la tienda:** elige *Receptor* y toca **Activar receptor**. Debe sonar una prueba. Quítale el ahorro de batería a la app para que no se duerma.
+4. **Probar:** en el celular emisor toca **Enviar aviso de prueba** (pestaña **Canal**). El receptor no tiene ese botón: solo recibe.
 
 ## Actualizaciones dentro de la app
 
