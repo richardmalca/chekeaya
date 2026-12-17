@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="https://richardmalca.github.io/chekeaya/"><b>Abrir la web para PC</b></a>
+</p>
+
+<p align="center">
   <b>Android</b> · <b>Web para PC</b> · <b>Sin servidor propio</b> · <b>Modo claro y oscuro</b>
 </p>
 
