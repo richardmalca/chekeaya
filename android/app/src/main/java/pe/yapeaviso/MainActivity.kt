@@ -83,6 +83,7 @@ class MainActivity : Activity() {
 
     private lateinit var topicField: EditText
     private lateinit var telField: EditText
+    private lateinit var servidorField: EditText
     private lateinit var heroLabel: TextView
     private lateinit var heroMonto: TextView
     private lateinit var heroDetalle: TextView
@@ -337,6 +338,9 @@ class MainActivity : Activity() {
         presionable(botonCanal); c.addView(botonCanal, lp(top = 18, h = dp(56)))
         val prueba = txt("Enviar aviso de prueba", 14f, ACENTO, 600).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)); setOnClickListener { probar() } }
         presionable(prueba); c.addView(prueba, lp())
+
+        servidorField = EditText(this).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        c.addView(campo("Servidor de avisos", servidorField, Prefs.p(this).getString("servidor", "") ?: "", Servidor.PREDETERMINADO), lp(top = 22))
     }
 
     private fun refrescarCanal() {
@@ -508,7 +512,17 @@ class MainActivity : Activity() {
             if (!silencioso) Toast.makeText(this, "El código debe tener 8 o más letras o números", Toast.LENGTH_LONG).show()
             return false
         }
-        Prefs.p(this).edit().putString("topic", t).putString("tel", telField.text.toString().trim()).putString("modo", modo).apply()
+        val servidor = Servidor.normalizar(servidorField.text.toString())
+        if (servidor == null) {
+            if (!silencioso) Toast.makeText(this, "El servidor debe empezar con https://", Toast.LENGTH_LONG).show()
+            return false
+        }
+        val antes = Prefs.servidor(this) + "|" + Prefs.topic(this)
+        Prefs.p(this).edit().putString("topic", t).putString("tel", telField.text.toString().trim())
+            .putString("servidor", servidor).putString("modo", modo).apply()
+        // Si cambió el código o el servidor, el receptor deja de escuchar el canal anterior y escucha el nuevo.
+        if (antes != Prefs.servidor(this) + "|" + Prefs.topic(this) && modo == "receptor")
+            try { startForegroundService(Intent(this, ReceptorService::class.java)) } catch (_: Exception) {}
         return true
     }
 
@@ -532,7 +546,7 @@ class MainActivity : Activity() {
         val t = Prefs.topic(this)
         thread {
             val ok = try {
-                val c = URL("https://ntfy.sh/$t").openConnection() as HttpURLConnection
+                val c = URL("${Prefs.servidor(this)}/$t").openConnection() as HttpURLConnection
                 c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 6000; c.readTimeout = 6000
                 c.outputStream.use { it.write(msg.toByteArray()) }; c.responseCode in 200..299
             } catch (e: Exception) { false }

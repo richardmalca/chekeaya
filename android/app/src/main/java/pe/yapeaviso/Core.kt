@@ -19,6 +19,19 @@ object Prefs {
     fun topic(c: Context) = p(c).getString("topic", "") ?: ""
     fun telTienda(c: Context) = p(c).getString("tel", "") ?: ""
     fun modo(c: Context) = p(c).getString("modo", "") ?: ""
+    /** Servidor ntfy donde viajan los avisos. Vacío = el público. */
+    fun servidor(c: Context) = (p(c).getString("servidor", "") ?: "").ifBlank { Servidor.PREDETERMINADO }
+}
+
+object Servidor {
+    const val PREDETERMINADO = "https://ntfy.sh"
+
+    /** Quita espacios y la "/" final. Devuelve "" si está vacío (se usa el predeterminado) y null si no empieza con https://. */
+    fun normalizar(s: String): String? {
+        val t = s.trim().trimEnd('/')
+        if (t.isEmpty()) return ""
+        return if (Regex("""^https://[^\s/]+(/\S*)?$""").matches(t)) t else null
+    }
 }
 
 object Parser {

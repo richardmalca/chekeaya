@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id);
 const Estado = {
   hist: Alm.get('yape_hist', []),      // [{id,nombre,monto,ts}]
   rango: 0, limite: 100,
+  servidor: Alm.get('yape_servidor', ''),
   codigo: Alm.get('yape_codigo', location.hash.slice(1) || ''),
   tema: Alm.get('yape_tema', 'sistema'),
   vozOn: Alm.get('yape_voz_on', true), vozNombre: Alm.get('yape_voz', ''), vol: Alm.get('yape_vol', 1),
@@ -187,7 +188,7 @@ function conectar() {
   if (t.length < 8) { toast('El código debe tener 8 o más caracteres'); return; }
   Estado.escuchando = true; $('escuchar').textContent = 'Detener'; estado(false, 'Conectando');
   const desde = Estado.ultimoId || '12h';
-  const es = new EventSource(`https://ntfy.sh/${encodeURIComponent(t)}/sse?since=${encodeURIComponent(desde)}`);
+  const es = new EventSource(`${base()}/${encodeURIComponent(t)}/sse?since=${encodeURIComponent(desde)}`);
   Estado.es = es;
   es.onopen = () => estado(true, 'Escuchando');
   es.onmessage = e => { try { procesar(JSON.parse(e.data)); } catch (_) {} };
@@ -204,7 +205,7 @@ function detener(silencioso) {
 $('escuchar').onclick = () => { marcarInteraccion(); if (Estado.escuchando) detener(); else { guardarCodigo(); conectar(); } };
 $('prueba').onclick = () => {
   guardarCodigo(); const t = Estado.codigo.trim(); if (t.length < 8) return toast('Primero escribe el código');
-  fetch(`https://ntfy.sh/${encodeURIComponent(t)}`, { method: 'POST', body: `YAPE|prueba${Date.now().toString(36)}|Juan Pérez|3.40` })
+  fetch(`${base()}/${encodeURIComponent(t)}`, { method: 'POST', body: `YAPE|prueba${Date.now().toString(36)}|Juan Pérez|3.40` })
     .then(r => toast(r.ok ? 'Prueba enviada' : 'No se pudo enviar')).catch(() => toast('Sin internet'));
 };
 
@@ -225,6 +226,17 @@ $('pegar').onclick = async () => {
     if (!t) return toast('No hay nada copiado');
     aplicarCodigo(t);
   } catch (_) { $('codigo').focus(); toast('Pega con Ctrl+V en el cuadro'); }
+};
+
+/* ---------- Servidor de avisos (ntfy.sh si se deja vacío) ---------- */
+function base() { return (Estado.servidor || 'https://ntfy.sh').replace(/\/+$/, ''); }
+$('servidor').value = Estado.servidor;
+$('servidor').onchange = () => {
+  const v = $('servidor').value.trim().replace(/\/+$/, '');
+  if (v && !/^https:\/\/[^\s/]+(\/\S*)?$/.test(v)) { toast('El servidor debe empezar con https://'); $('servidor').value = Estado.servidor; return; }
+  Estado.servidor = v; Alm.set('yape_servidor', v);
+  Estado.ultimoId = ''; Alm.set('yape_ultimo', '');                 // los ids de un servidor no valen en otro
+  if (Estado.escuchando) conectar();
 };
 
 /* ---------- Ajustes ---------- */

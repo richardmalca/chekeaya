@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
 <div class="app">
@@ -64,6 +64,10 @@
         <div class="seccion"><button class="btn primario" id="escuchar" style="width:100%">Empezar a escuchar</button>
           <button class="enlace" id="prueba">Enviar aviso de prueba</button></div>
         <div class="seccion">
+          <div class="etq">Servidor de avisos</div>
+          <div class="bloque peq"><input id="servidor" spellcheck="false" autocomplete="off" placeholder="https://ntfy.sh"></div>
+        </div>
+        <div class="seccion">
           <div class="etq">Voz</div>
           <div class="fila-ajuste"><span>Voz activada</span><span class="interruptor on" id="swVoz" role="switch" aria-checked="true" tabindex="0"></span></div>
           <div class="fila-ajuste"><span>Idioma</span><select id="selVoz"></select></div>
@@ -87,6 +91,6 @@
 </div>
 <div class="toast" id="toast"></div>
 <noscript>Esta página necesita JavaScript.</noscript>
-<script src="js/app.js?v=3"></script>
+<script src="js/app.js?v=4"></script>
 </body>
 </html>

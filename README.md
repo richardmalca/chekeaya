@@ -143,7 +143,16 @@ Cuando cambies la web (`docs/`), sube también el número de `?v=` de `index.htm
 - **El código del canal es la contraseña.** Quien lo tenga puede leer y mandar avisos. Usa el que genera la app (12 caracteres al azar) y no lo publiques; nunca lo subas al repositorio.
 - Los avisos viajan por el servidor público de [ntfy.sh](https://ntfy.sh) y allí se guardan unas 12 horas. Solo contienen nombre y monto.
 - Android entrega todas las notificaciones a cualquier app con *Acceso a notificaciones*; ChekeaYa **solo procesa las de Yape** y descarta el resto sin guardarlas. El historial se guarda únicamente en tu celular o en tu navegador.
-- Si quieres independencia total, puedes alojar tu propio servidor ntfy y cambiar la dirección en `YapeListener.kt`, `ReceptorService.kt`, `MainActivity.kt` y `docs/js/app.js`.
+- Puedes usar **tu propio servidor** en vez del público: ver [Servidor propio](#servidor-propio).
+
+## Servidor propio
+
+Por defecto los avisos viajan por el servidor público [ntfy.sh](https://ntfy.sh), que es gratis pero tiene límites de uso. Si tu negocio tiene muchos pagos, o prefieres que los avisos no pasen por un servidor ajeno, puedes instalar tu propio [servidor ntfy](https://docs.ntfy.sh/install/) y usarlo así:
+
+- **App:** pestaña **Canal → Servidor de avisos**.
+- **Web:** pestaña **Canal → Servidor de avisos**.
+
+Escribe su dirección completa, que debe empezar con `https://` (por ejemplo `https://ntfy.tudominio.pe`). Si lo dejas vacío se usa ntfy.sh. **Todos los dispositivos de un mismo negocio deben usar el mismo servidor y el mismo código.**
 
 ## Limitaciones conocidas
 

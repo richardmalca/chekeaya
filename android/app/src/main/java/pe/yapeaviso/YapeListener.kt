@@ -27,7 +27,7 @@ class YapeListener : NotificationListenerService() {
             .joinToString("|")
         thread {
             val ok = try {
-                val c = URL("https://ntfy.sh/${Prefs.topic(this)}").openConnection() as HttpURLConnection
+                val c = URL("${Prefs.servidor(this)}/${Prefs.topic(this)}").openConnection() as HttpURLConnection
                 c.requestMethod = "POST"; c.doOutput = true
                 c.connectTimeout = 6000; c.readTimeout = 6000
                 c.outputStream.use { it.write(msg.toByteArray()) }

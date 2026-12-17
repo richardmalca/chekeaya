@@ -10,19 +10,25 @@ import kotlin.concurrent.thread
 /** Corre en la tienda: escucha el canal de internet y habla. */
 class ReceptorService : Service() {
     @Volatile private var activo = true
+    @Volatile private var generacion = 0                  // cada arranque invalida a los hilos anteriores
+    @Volatile private var conexion: HttpURLConnection? = null
     override fun onBind(i: Intent?): IBinder? = null
     override fun onStartCommand(i: Intent?, f: Int, s: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("rx", "Escuchando Yape", NotificationManager.IMPORTANCE_LOW))
         startForeground(1, Notification.Builder(this, "rx").setContentTitle("Escuchando pagos Yape")
             .setSmallIcon(android.R.drawable.ic_dialog_info).build())
+        val g = ++generacion
+        conexion?.disconnect()                            // corta la escucha anterior (otro código u otro servidor)
         thread {
-            while (activo) {
+            while (activo && g == generacion) {
                 try {
-                    val c = URL("https://ntfy.sh/${Prefs.topic(this)}/raw").openConnection() as HttpURLConnection
+                    val c = URL("${Prefs.servidor(this)}/${Prefs.topic(this)}/raw").openConnection() as HttpURLConnection
+                    conexion = c
                     c.readTimeout = 0; c.connectTimeout = 10000
                     c.inputStream.bufferedReader().forEachLine { SmsReceiver.procesar(this, it) }
                 } catch (e: Exception) { }
+                if (g != generacion) break
                 Thread.sleep(5000) // reintenta
             }
         }
