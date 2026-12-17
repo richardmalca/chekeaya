@@ -90,6 +90,9 @@ class MainActivity : Activity() {
     private lateinit var heroDetalle: TextView
     private lateinit var heroEstado: TextView
     private lateinit var lista: LinearLayout
+    private lateinit var bannerCodigo: LinearLayout
+    private lateinit var bannerCodigoTxt: TextView
+    private lateinit var bannerCodigoBtn: TextView
     private lateinit var bannerUpd: LinearLayout
     private lateinit var bannerTxt: TextView
     private lateinit var bannerBtn: TextView
@@ -232,6 +235,19 @@ class MainActivity : Activity() {
         top.addView(heroEstado)
         col.addView(top)
 
+        // Aviso cuando todavía no hay código: es el primer paso para que algo funcione
+        bannerCodigo = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(dp(18), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply { setColor((FALTA and 0x00FFFFFF) or 0x26000000); cornerRadius = dp(16).toFloat() }
+        }
+        bannerCodigoTxt = txt("", 15f, INK, 500)
+        bannerCodigoBtn = txt("Generar", 14f, BTN_TEXTO, 600).apply {
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); background = fondo(BTN_FONDO, 12)
+            setOnClickListener { accionDeCodigo() }; presionable(this)
+        }
+        bannerCodigo.addView(bannerCodigoTxt, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)); bannerCodigo.addView(bannerCodigoBtn)
+        col.addView(bannerCodigo, lp(top = 20))
+
         bannerUpd = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(dp(18), dp(12), dp(12), dp(12))
             background = GradientDrawable().apply { setColor((ACENTO and 0x00FFFFFF) or 0x2E000000); cornerRadius = dp(16).toFloat() }
@@ -311,9 +327,12 @@ class MainActivity : Activity() {
 
     private fun refrescarEstado() {
         if (!::heroEstado.isInitialized) return
-        val listo = if (modo == "emisor") listenerActivo() else Prefs.modo(this) == "receptor"
-        heroEstado.text = if (listo) "● Activo" else "● Sin activar"
-        heroEstado.setTextColor(if (listo) OK else FALTA)
+        val c = Cabeceras.de(modo, Prefs.topic(this).length >= 8, listenerActivo(), Prefs.modo(this) == "receptor")
+        heroEstado.text = "● ${c.texto}"
+        heroEstado.setTextColor(if (c.ok) OK else FALTA)
+        bannerCodigo.visibility = if (c.pideCodigo) View.VISIBLE else View.GONE
+        bannerCodigoTxt.text = Cabeceras.mensajeDeCodigo(modo)
+        bannerCodigoBtn.text = if (modo == "emisor") "Generar" else "Ir a Canal"
     }
 
     // ---------- Pestaña Canal ----------
@@ -565,6 +584,17 @@ class MainActivity : Activity() {
             } catch (e: Exception) { false }
             runOnUiThread { Toast.makeText(this, if (ok) "Prueba enviada" else "Sin internet: no se pudo enviar", Toast.LENGTH_LONG).show() }
         }
+    }
+
+    /** Emisor: genera el código, lo guarda y lo copia para pegarlo en el receptor. Receptor: lleva a donde se pega. */
+    private fun accionDeCodigo() {
+        if (modo == "emisor") {
+            val codigo = nuevoCodigo(); topicField.setText(codigo); guardar(silencioso = true)
+            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Código del canal", codigo))
+            Toast.makeText(this, "Código generado y copiado: pégalo en el receptor", Toast.LENGTH_LONG).show()
+            refrescarEstado()
+        }
+        seleccionar(1)
     }
 
     // ---------- Diagnóstico: el texto real que manda Yape ----------

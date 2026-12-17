@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=8">
+<link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
 <div class="app">
@@ -44,6 +44,13 @@
       })();
     </script>
     <div class="estado" id="estado"><span class="punto"></span><span id="estadoTxt">Detenido</span></div>
+    <script>
+      /* Sin código no hay nada que escuchar: se dice desde el primer fotograma. */
+      (function () {
+        var c = ''; try { c = JSON.parse(localStorage.getItem('yape_codigo') || '""') || ''; } catch (e) {}
+        if (c.replace(/\s/g, '').length < 8 && !location.hash.slice(1)) document.getElementById('estadoTxt').textContent = 'Falta el código';
+      })();
+    </script>
   </aside>
 
   <main>
@@ -99,6 +106,6 @@
 </div>
 <div class="toast" id="toast"></div>
 <noscript>Esta página necesita JavaScript.</noscript>
-<script src="js/app.js?v=8"></script>
+<script src="js/app.js?v=9"></script>
 </body>
 </html>

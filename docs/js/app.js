@@ -211,7 +211,7 @@ function conectar() {
 function detener(silencioso) {
   clearTimeout(Estado.reintento);
   if (Estado.es) { Estado.es.close(); Estado.es = null; }
-  if (!silencioso) { Estado.escuchando = false; $('escuchar').textContent = 'Empezar a escuchar'; estado(false, 'Detenido'); }
+  if (!silencioso) { Estado.escuchando = false; $('escuchar').textContent = 'Empezar a escuchar'; estado(false, Estado.codigo.trim().length < 8 ? 'Falta el código' : 'Detenido'); }
 }
 $('escuchar').onclick = () => { marcarInteraccion(); if (Estado.escuchando) detener(); else { guardarCodigo(); conectar(); } };
 
@@ -264,6 +264,7 @@ $('borrar').onclick = () => {
 
 /* ---------- Arranque ---------- */
 aplicarTema(); pintarSwVoz(); render();
+if (Estado.codigo.trim().length < 8) estado(false, 'Falta el código');
 if (Estado.codigo.length >= 8) conectar();            // si ya hay código, empieza a escuchar solo
 if ('wakeLock' in navigator) {                        // la pantalla de la tienda no se apaga
   const pedir = () => navigator.wakeLock.request('screen').catch(() => {});

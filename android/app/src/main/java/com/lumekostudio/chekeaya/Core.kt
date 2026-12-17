@@ -26,6 +26,20 @@ object Prefs {
     fun servidor(c: Context) = (p(c).getString("servidor", "") ?: "").ifBlank { Servidor.PREDETERMINADO }
 }
 
+/** Lo que dice el encabezado de Pagos. Sin código no hay nada que activar, así que nunca dice "Activo". */
+object Cabeceras {
+    data class Cabecera(val texto: String, val ok: Boolean, val pideCodigo: Boolean)
+
+    fun de(modo: String, hayCodigo: Boolean, lectorActivo: Boolean, receptorActivo: Boolean): Cabecera = when {
+        !hayCodigo -> Cabecera("Falta el código", false, true)
+        modo == "emisor" -> if (lectorActivo) Cabecera("Activo", true, false) else Cabecera("Sin activar", false, false)
+        else -> if (receptorActivo) Cabecera("Activo", true, false) else Cabecera("Sin activar", false, false)
+    }
+
+    fun mensajeDeCodigo(modo: String) =
+        if (modo == "emisor") "Genera un código y pégalo en el receptor" else "Pega el código que generó el emisor"
+}
+
 object Servidor {
     const val PREDETERMINADO = "https://ntfy.sh"
 
