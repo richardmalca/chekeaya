@@ -1,0 +1,512 @@
+﻿package pe.yapeaviso
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.PathInterpolator
+import android.widget.*
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/** Ícono dibujado a mano (trazo uniforme, sin emojis ni glifos). tipo: 0 pagos, 1 canal, 2 ajustes. */
+class Icono(c: Context, private val tipo: Int, private val fondo: Int) : View(c) {
+    var color = 0xFF000000.toInt(); set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f; strokeCap = Paint.Cap.ROUND }
+    override fun onDraw(cv: Canvas) {
+        cv.scale(width / 24f, height / 24f)
+        p.color = color; p.style = Paint.Style.STROKE
+        when (tipo) {
+            0 -> { // lista
+                for (y in floatArrayOf(6f, 12f, 18f)) { cv.drawLine(9f, y, 20f, y, p); p.style = Paint.Style.FILL; cv.drawCircle(4.5f, y, 1.1f, p); p.style = Paint.Style.STROKE }
+            }
+            1 -> { // señal / canal
+                p.style = Paint.Style.FILL; cv.drawCircle(12f, 12f, 1.9f, p); p.style = Paint.Style.STROKE
+                for (r in floatArrayOf(5.5f, 9.5f)) {
+                    val o = RectF(12f - r, 12f - r, 12f + r, 12f + r)
+                    cv.drawArc(o, -45f, 90f, false, p); cv.drawArc(o, 135f, 90f, false, p)
+                }
+            }
+            else -> { // controles
+                cv.drawLine(3f, 7f, 21f, 7f, p); cv.drawLine(3f, 17f, 21f, 17f, p)
+                for ((x, y) in listOf(8f to 7f, 16f to 17f)) {
+                    p.style = Paint.Style.FILL; p.color = fondo; cv.drawCircle(x, y, 2.6f, p)
+                    p.style = Paint.Style.STROKE; p.color = color; cv.drawCircle(x, y, 2.6f, p)
+                }
+            }
+        }
+    }
+}
+
+class Accion(val nombre: String, val soloConTexto: Boolean = false, val alTocar: (View) -> Unit)
+
+class MainActivity : Activity() {
+    private var PAPEL = 0; private var INK = 0; private var MUTED = 0; private var HINT = 0
+    private var LINE = 0; private var SEG = 0; private var SEGSEL = 0; private var ACENTO = 0
+    private var OK = 0; private var FALTA = 0; private var BTN_FONDO = 0; private var BTN_TEXTO = 0
+    private var oscuro = false
+
+    private val INTER by lazy { Typeface.createFromAsset(assets, "fonts/Inter.ttf") }
+    private val SALIDA = PathInterpolator(0.23f, 1f, 0.32f, 1f)
+
+    private var modo = "emisor"
+    private var rango = 0
+    private var tab = 0
+
+    private lateinit var topicField: EditText
+    private lateinit var telField: EditText
+    private lateinit var heroLabel: TextView
+    private lateinit var heroMonto: TextView
+    private lateinit var heroDetalle: TextView
+    private lateinit var heroEstado: TextView
+    private lateinit var lista: LinearLayout
+    private lateinit var telBox: View
+    private lateinit var botonCanal: TextView
+    private lateinit var estadoCanal: LinearLayout
+    private val paginas = ArrayList<View>()
+    private val navIconos = ArrayList<Icono>()
+    private val navTextos = ArrayList<TextView>()
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun fondo(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    private fun animar() = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+
+    private fun peso(t: TextView, w: Int) {
+        t.typeface = INTER
+        if (Build.VERSION.SDK_INT >= 26) t.fontVariationSettings = "'wght' $w"
+        t.fontFeatureSettings = "tnum"
+    }
+    private fun txt(s: String, size: Float, color: Int, w: Int = 400) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); peso(this, w)
+    }
+    private fun lp(top: Int = 0, h: Int = WRAP_CONTENT) = LinearLayout.LayoutParams(MATCH_PARENT, h).apply { topMargin = dp(top) }
+    private fun linea() = View(this).apply { setBackgroundColor(LINE); layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 2) }
+
+    private fun presionable(v: View) {
+        v.setOnTouchListener { x, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> x.animate().scaleX(0.97f).scaleY(0.97f).setDuration(100).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    x.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(SALIDA).start()
+            }
+            false
+        }
+    }
+
+    private fun aplicarPaleta() {
+        oscuro = when (Prefs.p(this).getString("tema", "sistema")) {
+            "claro" -> false; "oscuro" -> true
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+        if (oscuro) {
+            PAPEL = 0xFF0E0E10.toInt(); INK = 0xFFF2F1EE.toInt(); MUTED = 0xFFA3A0AB.toInt(); HINT = 0xFF8C8995.toInt()
+            LINE = 0xFF2A2A31.toInt(); SEG = 0xFF1C1C21.toInt(); SEGSEL = 0xFF34343C.toInt(); ACENTO = 0xFFC9A0EE.toInt()
+            OK = 0xFF4CC38F.toInt(); FALTA = 0xFFE87D63.toInt(); BTN_FONDO = 0xFFF2F1EE.toInt(); BTN_TEXTO = 0xFF0E0E10.toInt()
+        } else {
+            PAPEL = 0xFFF5F3EE.toInt(); INK = 0xFF1A1820.toInt(); MUTED = 0xFF67636F.toInt(); HINT = 0xFF8B8794.toInt()
+            LINE = 0xFFE2DED5.toInt(); SEG = 0xFFEAE6DD.toInt(); SEGSEL = 0xFFFFFFFF.toInt(); ACENTO = 0xFF6B2D8C.toInt()
+            OK = 0xFF2F7D5B.toInt(); FALTA = 0xFFB4492F.toInt(); BTN_FONDO = 0xFF1A1820.toInt(); BTN_TEXTO = 0xFFFFFFFF.toInt()
+        }
+        window.statusBarColor = PAPEL; window.navigationBarColor = PAPEL
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            if (oscuro) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
+    private fun pagina(): Pair<ScrollView, LinearLayout> {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(28), dp(24), dp(28)) }
+        val sv = ScrollView(this).apply { setBackgroundColor(PAPEL); isFillViewport = true; addView(col) }
+        return sv to col
+    }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        aplicarPaleta()
+        modo = Prefs.modo(this).ifEmpty { "emisor" }
+
+        val (svPagos, colPagos) = pagina(); construirPagos(colPagos)
+        val (svCanal, colCanal) = pagina(); construirCanal(colCanal)
+        val (svAjustes, colAjustes) = pagina(); construirAjustes(colAjustes)
+        paginas.addAll(listOf(svPagos, svCanal, svAjustes))
+
+        val contenido = FrameLayout(this)
+        paginas.forEach { contenido.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)); it.visibility = View.GONE }
+
+        val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(PAPEL) }
+        raiz.addView(contenido, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        raiz.addView(linea())
+        raiz.addView(construirNav(), LinearLayout.LayoutParams(MATCH_PARENT, dp(64)))
+        setContentView(raiz)
+
+        tab = if (Prefs.p(this).getBoolean("reabrir", false)) Prefs.p(this).getInt("tab", 0) else 0
+        Prefs.p(this).edit().putBoolean("reabrir", false).apply()
+        seleccionar(tab, animado = false)
+        cargar(); refrescarEstado(); refrescarCanal()
+
+        if (animar()) for (i in 0 until colPagos.childCount) colPagos.getChildAt(i).apply {
+            alpha = 0f; translationY = dp(10).toFloat()
+            animate().alpha(1f).translationY(0f).setStartDelay(i * 40L).setDuration(300).setInterpolator(SALIDA).start()
+        }
+    }
+
+    // ---------- Navegación inferior ----------
+    private fun construirNav(): LinearLayout {
+        val nav = LinearLayout(this).apply { setBackgroundColor(PAPEL) }
+        val nombres = listOf("Pagos", "Canal", "Ajustes")
+        nombres.forEachIndexed { i, n ->
+            val item = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setOnClickListener { seleccionar(i) } }
+            val ic = Icono(this, i, PAPEL); navIconos.add(ic)
+            val t = txt(n, 11f, MUTED, 500); navTextos.add(t)
+            item.addView(ic, LinearLayout.LayoutParams(dp(24), dp(24)))
+            item.addView(t, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+            presionable(item)
+            nav.addView(item, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        }
+        return nav
+    }
+
+    private fun seleccionar(i: Int, animado: Boolean = true) {
+        if (::topicField.isInitialized && tab == 1 && i != 1) guardar(silencioso = true)
+        val anterior = tab; tab = i
+        navIconos.forEachIndexed { k, ic -> ic.color = if (k == i) INK else MUTED }
+        navTextos.forEachIndexed { k, t -> t.setTextColor(if (k == i) INK else MUTED); peso(t, if (k == i) 600 else 500) }
+        paginas.forEachIndexed { k, p ->
+            if (k == i) {
+                p.visibility = View.VISIBLE
+                if (animado && animar() && k != anterior) {
+                    p.alpha = 0f; p.translationY = dp(8).toFloat()
+                    p.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(SALIDA).start()
+                } else { p.alpha = 1f; p.translationY = 0f }
+            } else { p.animate().cancel(); p.visibility = View.GONE }
+        }
+        if (i == 0) { cargar(); refrescarEstado() }
+        if (i == 1) refrescarCanal()
+    }
+
+    // ---------- Pestaña Pagos ----------
+    private fun construirPagos(col: LinearLayout) {
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(txt("ChekeaYa", 19f, INK, 600).apply { letterSpacing = -0.02f }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        heroEstado = txt("", 13f, MUTED, 500)
+        top.addView(heroEstado)
+        col.addView(top)
+
+        heroLabel = txt("", 14f, MUTED, 500)
+        col.addView(heroLabel, lp(top = 30))
+        heroMonto = txt("", 58f, INK, 600).apply { includeFontPadding = false; letterSpacing = -0.04f }
+        col.addView(heroMonto, lp(top = 6))
+        heroDetalle = txt("", 14f, MUTED)
+        col.addView(heroDetalle, lp(top = 8))
+
+        col.addView(segmentado(listOf("Hoy", "7 días", "Todo"), rango) { rango = it; cargar() }, lp(top = 28))
+        lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(lista, lp(top = 10))
+    }
+
+    private fun inicioHoy(): Long = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun fecha(ts: Long): String {
+        val hoy = inicioHoy(); val hora = SimpleDateFormat("HH:mm", Locale("es", "PE")).format(Date(ts))
+        return when {
+            ts >= hoy -> "Hoy $hora"
+            ts >= hoy - 86_400_000L -> "Ayer $hora"
+            else -> SimpleDateFormat("d MMM", Locale("es", "PE")).format(Date(ts)) + " $hora"
+        }
+    }
+
+    private fun soles(m: Double): CharSequence =
+        SpannableString("S/ " + String.format(Locale.US, "%.2f", m)).apply {
+            setSpan(RelativeSizeSpan(0.5f), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+    private fun cargar() {
+        if (!::lista.isInitialized) return
+        val desde = when (rango) { 0 -> inicioHoy(); 1 -> System.currentTimeMillis() - 7 * 86_400_000L; else -> 0L }
+        val db = Db.get(this)
+        val (total, n) = db.total(desde)
+        val pagos = db.listar(desde, 100)
+        heroLabel.text = arrayOf("Hoy", "Últimos 7 días", "Total")[rango]
+        heroMonto.setTextColor(if (n > 0) INK else HINT)
+        heroMonto.text = soles(total)
+        heroDetalle.text = if (n == 0) ""
+        else "$n ${if (n == 1) "pago" else "pagos"}  ·  último ${fecha(pagos.first().ts).lowercase()}"
+        lista.removeAllViews()
+        for (r in pagos) {
+            val f = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(14), 0, dp(14)) }
+            val izq = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            izq.addView(txt(r.nombre, 16f, INK, 500))
+            izq.addView(txt(fecha(r.ts), 13f, MUTED), lp(top = 2))
+            f.addView(izq, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            f.addView(txt("S/ " + String.format(Locale.US, "%.2f", r.monto), 17f, INK, 600))
+            lista.addView(f); lista.addView(linea())
+        }
+    }
+
+    private fun refrescarEstado() {
+        if (!::heroEstado.isInitialized) return
+        val listo = if (modo == "emisor") listenerActivo() else Prefs.modo(this) == "receptor"
+        heroEstado.text = if (listo) "● Activo" else "● Sin activar"
+        heroEstado.setTextColor(if (listo) OK else FALTA)
+    }
+
+    // ---------- Pestaña Canal ----------
+    private fun construirCanal(c: LinearLayout) {
+        c.addView(txt("Canal", 28f, INK, 600).apply { letterSpacing = -0.03f })
+
+        c.addView(txt("Modo de este celular", 12f, MUTED, 500), lp(top = 22))
+        c.addView(segmentado(listOf("Emisor", "Receptor"), if (modo == "emisor") 0 else 1) {
+            modo = if (it == 0) "emisor" else "receptor"; refrescarCanal(); refrescarEstado()
+        }, lp(top = 8))
+
+        topicField = EditText(this)
+        c.addView(campoCodigo(), lp(top = 22))
+        telField = EditText(this).apply { inputType = InputType.TYPE_CLASS_PHONE }
+        telBox = campo("Teléfono de la tienda (SMS de respaldo)", telField, Prefs.telTienda(this), "+51 999 888 777")
+        c.addView(telBox, lp(top = 14))
+
+        estadoCanal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(estadoCanal, lp(top = 8))
+
+        botonCanal = TextView(this).apply {
+            textSize = 16f; setTextColor(BTN_TEXTO); gravity = Gravity.CENTER; peso(this, 600)
+            background = fondo(BTN_FONDO, 16); setOnClickListener { activar() }
+        }
+        presionable(botonCanal); c.addView(botonCanal, lp(top = 18, h = dp(56)))
+        val prueba = txt("Enviar aviso de prueba", 14f, ACENTO, 600).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)); setOnClickListener { probar() } }
+        presionable(prueba); c.addView(prueba, lp())
+    }
+
+    private fun refrescarCanal() {
+        if (!::estadoCanal.isInitialized) return
+        telBox.visibility = if (modo == "emisor") View.VISIBLE else View.GONE
+        botonCanal.text = if (modo == "emisor") "Activar emisor" else "Activar receptor"
+        estadoCanal.removeAllViews()
+        fun fila(n: String, ok: Boolean, tap: () -> Unit) {
+            val f = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(15), 0, dp(15)); setOnClickListener { tap() } }
+            f.addView(txt(n, 15f, INK), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            f.addView(txt(if (ok) "Listo" else "Activar", 14f, if (ok) OK else FALTA, 600))
+            presionable(f); estadoCanal.addView(f); estadoCanal.addView(linea())
+        }
+        if (modo == "emisor") {
+            fila("Acceso a notificaciones", listenerActivo()) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            fila("Permiso de SMS", permiso(Manifest.permission.SEND_SMS)) { requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 1) }
+        } else {
+            fila("Escuchando por internet", Prefs.modo(this) == "receptor") { activar() }
+            fila("Permiso de SMS", permiso(Manifest.permission.RECEIVE_SMS)) { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.POST_NOTIFICATIONS), 2) }
+        }
+    }
+
+    // ---------- Pestaña Ajustes ----------
+    private fun construirAjustes(c: LinearLayout) {
+        c.addView(txt("Ajustes", 28f, INK, 600).apply { letterSpacing = -0.03f })
+
+        c.addView(txt("Apariencia", 12f, MUTED, 500), lp(top = 26))
+        val idx = when (Prefs.p(this).getString("tema", "sistema")) { "claro" -> 1; "oscuro" -> 2; else -> 0 }
+        c.addView(segmentado(listOf("Sistema", "Claro", "Oscuro"), idx) {
+            Prefs.p(this).edit().putString("tema", arrayOf("sistema", "claro", "oscuro")[it]).putBoolean("reabrir", true).putInt("tab", 2).apply()
+            guardar(silencioso = true); recreate()
+        }, lp(top = 8))
+
+        c.addView(txt("Historial", 12f, MUTED, 500), lp(top = 30))
+        var confirmar = false
+        val borrar = txt("Borrar historial de pagos", 15f, FALTA, 600).apply { setPadding(0, dp(16), 0, dp(16)) }
+        borrar.setOnClickListener {
+            if (!confirmar) { confirmar = true; borrar.text = "Toca de nuevo para borrar todo (no se puede deshacer)" }
+            else { Db.get(this).borrarTodo(); confirmar = false; borrar.text = "Historial borrado" }
+        }
+        presionable(borrar); c.addView(linea().apply { layoutParams = lp(top = 12, h = 2) }); c.addView(borrar, lp()); c.addView(linea())
+
+    }
+
+    // ---------- Controles ----------
+    private fun segmentado(etiquetas: List<String>, inicial: Int, alCambiar: (Int) -> Unit): FrameLayout {
+        val c = FrameLayout(this).apply { background = fondo(SEG, 14); setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        val ind = View(this).apply { background = fondo(SEGSEL, 10) }
+        c.addView(ind, FrameLayout.LayoutParams(dp(60), dp(40)))
+        val fila = LinearLayout(this)
+        val tvs = etiquetas.map { txt(it, 14f, MUTED, 500).apply { gravity = Gravity.CENTER; presionable(this) } }
+        var sel = inicial
+        fun pintar(animado: Boolean) {
+            tvs.forEachIndexed { i, t -> t.setTextColor(if (i == sel) INK else MUTED) }
+            c.post {
+                val w = (c.width - dp(8)) / etiquetas.size
+                ind.layoutParams = FrameLayout.LayoutParams(w, dp(40))
+                val x = (w * sel).toFloat()
+                if (animado && animar()) ind.animate().translationX(x).setDuration(220).setInterpolator(SALIDA).start()
+                else ind.translationX = x
+            }
+        }
+        tvs.forEachIndexed { i, t ->
+            fila.addView(t, LinearLayout.LayoutParams(0, dp(40), 1f))
+            t.setOnClickListener { if (sel != i) { sel = i; pintar(true); alCambiar(i) } }
+        }
+        c.addView(fila, FrameLayout.LayoutParams(MATCH_PARENT, dp(40)))
+        pintar(false)
+        return c
+    }
+
+    private fun campo(etiqueta: String, e: EditText, valor: String, hint: String, acciones: List<Accion> = emptyList()): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(txt(etiqueta, 12f, MUTED, 500))
+        val fila = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        e.apply {
+            letterSpacing = 0.02f; setText(valor); this.hint = hint; setHintTextColor(HINT); setTextColor(INK); textSize = 17f; peso(this, 400)
+            background = null; setSingleLine(); setPadding(0, dp(8), 0, dp(10)); highlightColor = (ACENTO and 0x00FFFFFF) or 0x44000000
+        }
+        fila.addView(e, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val vistas = acciones.map { a ->
+            txt(a.nombre, 14f, ACENTO, 600).apply { setPadding(dp(14), dp(8), 0, dp(8)); presionable(this); setOnClickListener { a.alTocar(this) } }
+                .also { fila.addView(it) }
+        }
+        fun ajustar() = acciones.forEachIndexed { i, a -> vistas[i].visibility = if (a.soloConTexto && e.text.isNullOrBlank()) View.GONE else View.VISIBLE }
+        e.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = ajustar()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        ajustar()
+        box.addView(fila); box.addView(linea())
+        return box
+    }
+
+    /** El código arriba, grande, en su propio bloque; debajo, dos botones iguales. */
+    private fun campoCodigo(): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(txt("Código del canal", 12f, MUTED, 500))
+        val e = topicField
+        e.apply {
+            setText(Prefs.topic(this@MainActivity)); hint = "yape-xxxx-xxxx-xxxx"; setHintTextColor(HINT); setTextColor(INK)
+            peso(this, 500); letterSpacing = 0.03f; background = null; setSingleLine(); setPadding(0, 0, 0, 0)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            highlightColor = (ACENTO and 0x00FFFFFF) or 0x44000000
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(13, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            else textSize = 20f
+        }
+        val bloque = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = GradientDrawable().apply { setColor(SEG); cornerRadius = dp(18).toFloat(); setStroke(2, LINE) }
+        }
+        bloque.addView(e, LinearLayout.LayoutParams(MATCH_PARENT, dp(36)))
+        box.addView(bloque, lp(top = 8))
+
+        fun boton(t: String, color: Int) = txt(t, 15f, color, 600).apply { gravity = Gravity.CENTER; background = fondo(SEG, 14); presionable(this) }
+        val generar = boton("Generar", ACENTO); val copiar = boton("Copiar", INK)
+        val fila = LinearLayout(this)
+        fila.addView(generar, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
+        fila.addView(copiar, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
+        box.addView(fila, lp(top = 10))
+
+        generar.setOnClickListener {
+            e.setText(nuevoCodigo())
+            if (animar()) { e.alpha = 0f; e.translationY = dp(6).toFloat(); e.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(SALIDA).start() }
+        }
+        copiar.setOnClickListener { copiarCodigo(copiar) }
+        fun ajustar() { val vacio = e.text.isNullOrBlank(); copiar.alpha = if (vacio) 0.4f else 1f; copiar.isEnabled = !vacio }
+        e.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = ajustar()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        ajustar()
+        return box
+    }
+
+    /** Código bonito y legible: yape-k7m2-9xq4-hn3p (12 caracteres al azar, generador seguro). */
+    private fun nuevoCodigo(): String {
+        val abc = "abcdefghjkmnpqrstuvwxyz23456789"; val r = java.security.SecureRandom()
+        return "yape-" + (1..3).joinToString("-") { (1..4).map { abc[r.nextInt(abc.length)] }.joinToString("") }
+    }
+
+    private fun copiarCodigo(boton: TextView) {
+        val codigo = topicField.text.toString().trim(); if (codigo.isEmpty()) return
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Código del canal", codigo))
+        boton.text = "Copiado"; boton.setTextColor(OK)
+        boton.postDelayed({ boton.text = "Copiar"; boton.setTextColor(INK) }, 1600)
+    }
+
+    // ---------- Lógica ----------
+    private fun permiso(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    private fun listenerActivo() =
+        (Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").contains(packageName)
+
+    private fun guardar(silencioso: Boolean = false): Boolean {
+        if (!::topicField.isInitialized) return false
+        val t = topicField.text.toString().trim()
+        if (t.length < 8) {
+            if (!silencioso) Toast.makeText(this, "El código debe tener 8 o más letras o números", Toast.LENGTH_LONG).show()
+            return false
+        }
+        Prefs.p(this).edit().putString("topic", t).putString("tel", telField.text.toString().trim()).putString("modo", modo).apply()
+        return true
+    }
+
+    private fun activar() {
+        if (!guardar()) return
+        if (modo == "emisor") {
+            if (!permiso(Manifest.permission.SEND_SMS)) requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 1)
+            if (!listenerActivo()) startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            else Toast.makeText(this, "Emisor listo", Toast.LENGTH_SHORT).show()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.POST_NOTIFICATIONS), 2)
+            startForegroundService(Intent(this, ReceptorService::class.java))
+            Voz.decir(this, Pago("prueba" + System.nanoTime(), "Juan Pérez", 3.40))
+        }
+        refrescarEstado(); refrescarCanal()
+    }
+
+    private fun probar() {
+        if (!guardar()) return
+        val msg = "YAPE|prueba${System.currentTimeMillis().toString(36)}|Juan Pérez|3.40"
+        val t = Prefs.topic(this)
+        thread {
+            val ok = try {
+                val c = URL("https://ntfy.sh/$t").openConnection() as HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 6000; c.readTimeout = 6000
+                c.outputStream.use { it.write(msg.toByteArray()) }; c.responseCode in 200..299
+            } catch (e: Exception) { false }
+            runOnUiThread { Toast.makeText(this, if (ok) "Prueba enviada" else "Sin internet: no se pudo enviar", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Db.alCambiar = { cargar() }
+        cargar(); refrescarEstado(); refrescarCanal()
+    }
+    override fun onPause() { super.onPause(); Db.alCambiar = null; guardar(silencioso = true) }
+}
+
+
+
+
+

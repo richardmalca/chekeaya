@@ -1,0 +1,245 @@
+/* ---------- Almacenamiento (cae a memoria si el navegador lo bloquea) ---------- */
+const mem = {};
+const Alm = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return k in mem ? mem[k] : d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { mem[k] = v; } }
+};
+const $ = id => document.getElementById(id);
+
+/* ---------- Estado ---------- */
+const Estado = {
+  hist: Alm.get('yape_hist', []),      // [{id,nombre,monto,ts}]
+  rango: 0, limite: 100,
+  codigo: Alm.get('yape_codigo', location.hash.slice(1) || ''),
+  tema: Alm.get('yape_tema', 'sistema'),
+  vozOn: Alm.get('yape_voz_on', true), vozNombre: Alm.get('yape_voz', ''), vol: Alm.get('yape_vol', 1),
+  ultimoId: Alm.get('yape_ultimo', ''),
+  escuchando: false, es: null, reintento: null
+};
+
+/* ---------- Utilidades ---------- */
+const fmt = m => 'S/ ' + m.toFixed(2);
+const html = m => `<small>S/</small>${m.toFixed(2)}`;
+const inicioDia = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+function fecha(ts) {
+  const h = new Date(ts).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const hoy = inicioDia();
+  if (ts >= hoy) return 'Hoy ' + h;
+  if (ts >= hoy - 864e5) return 'Ayer ' + h;
+  return new Date(ts).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }) + ' ' + h;
+}
+function frase(nombre, monto) {
+  const c = Math.round(monto * 100), s = Math.floor(c / 100), r = c % 100;
+  const sol = s === 1 ? '1 sol' : s + ' soles';
+  const m = s === 0 ? r + ' céntimos' : r === 0 ? sol : sol + ' con ' + r + ' céntimos';
+  return 'Recibiste un yape de ' + nombre + ' de ' + m;
+}
+let toastT;
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2200); }
+const animar = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- Tema ---------- */
+function aplicarTema() {
+  const osc = Estado.tema === 'oscuro' || (Estado.tema === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.oscuro = osc ? '1' : '0';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', aplicarTema);
+
+/* ---------- Control segmentado con indicador deslizante ---------- */
+function segmento(el, etiquetas, inicial, alCambiar) {
+  el.innerHTML = '<div class="ind"></div>';
+  const ind = el.firstChild, btns = [];
+  let sel = inicial;
+  function pintar(animado) {
+    btns.forEach((b, i) => b.classList.toggle('sel', i === sel));
+    const b = btns[sel]; if (!b) return;
+    if (!animado) ind.style.transition = 'none';
+    ind.style.width = b.offsetWidth + 'px'; ind.style.transform = `translateX(${b.offsetLeft - 4}px)`;
+    if (!animado) { ind.offsetWidth; ind.style.transition = ''; }
+  }
+  etiquetas.forEach((t, i) => {
+    const b = document.createElement('button'); b.textContent = t; if (el.style.display === 'flex') b.style.flex = '1';
+    b.onclick = () => { if (sel !== i) { sel = i; pintar(true); alCambiar(i); } };
+    el.appendChild(b); btns.push(b);
+  });
+  el._pintar = () => pintar(false);
+  requestAnimationFrame(() => pintar(false));
+}
+
+/* ---------- Navegación ---------- */
+function ir(v) {
+  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('activa', b.dataset.vista === v));
+  document.querySelectorAll('.vista').forEach(s => s.classList.toggle('visible', s.id === 'v-' + v));
+  if (v === 'pagos') render();
+  requestAnimationFrame(() => { $('segRango')._pintar && $('segRango')._pintar(); $('segTema')._pintar && $('segTema')._pintar(); });
+}
+$('nav').onclick = e => { const b = e.target.closest('button'); if (b) ir(b.dataset.vista); };
+
+/* ---------- Render del panel ---------- */
+function desdeRango() { return Estado.rango === 0 ? inicioDia() : Estado.rango === 1 ? Date.now() - 7 * 864e5 : 0; }
+function render(nuevoId) {
+  const desde = desdeRango();
+  const lista = Estado.hist.filter(p => p.ts >= desde).sort((a, b) => b.ts - a.ts);
+  const total = lista.reduce((s, p) => s + p.monto, 0);
+  $('rangoLabel').textContent = ['Hoy', 'Últimos 7 días', 'Total'][Estado.rango];
+  $('monto').innerHTML = html(total); $('monto').classList.toggle('vacio', lista.length === 0);
+  $('detalle').textContent = lista.length ? `${lista.length} ${lista.length === 1 ? 'pago' : 'pagos'}  ·  último ${fecha(lista[0].ts).toLowerCase()}` : '';
+
+  // Barras: últimos 7 días
+  const dias = [], hoy0 = inicioDia();
+  for (let i = 6; i >= 0; i--) { const t0 = hoy0 - i * 864e5; dias.push({ t0, suma: 0 }); }
+  Estado.hist.forEach(p => { const d = dias.find(d => p.ts >= d.t0 && p.ts < d.t0 + 864e5); if (d) d.suma += p.monto; });
+  const max = Math.max(...dias.map(d => d.suma), 1);
+  $('barras').innerHTML = dias.map((d, i) => {
+    const nom = new Date(d.t0).toLocaleDateString('es-PE', { weekday: 'short' }).replace('.', '');
+    return `<div class="barra ${i === 6 ? 'hoy' : ''}" title="${nom} · ${fmt(d.suma)}"><i style="height:${d.suma ? Math.max(4, d.suma / max * 100) : 0}%"></i><span>${nom}</span></div>`;
+  }).join('');
+
+  // Filas
+  const visibles = lista.slice(0, Estado.limite);
+  $('filas').innerHTML = visibles.map(p =>
+    `<div class="fila ${p.id === nuevoId ? 'nuevo' : ''}"><span class="nom">${esc(p.nombre)}</span><span class="fec">${fecha(p.ts)}</span><span class="mon">${fmt(p.monto)}</span></div>`).join('');
+  $('mas').hidden = lista.length <= Estado.limite;
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('mas').onclick = () => { Estado.limite += 100; render(); };
+
+/* ---------- Voz ---------- */
+let voces = [];
+function cargarVoces() {
+  voces = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('es'));
+  const sel = $('selVoz'); sel.innerHTML = '';
+  if (!voces.length) { sel.innerHTML = '<option>Voz del sistema</option>'; return; }
+  voces.sort((a, b) => (a.lang.includes('PE') ? -1 : 0) - (b.lang.includes('PE') ? -1 : 0));
+  voces.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name}  (${v.lang})`; sel.appendChild(o); });
+  sel.value = voces.some(v => v.name === Estado.vozNombre) ? Estado.vozNombre : voces[0].name;
+}
+if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = cargarVoces; cargarVoces(); }
+function hablar(texto, forzar) {
+  if (!('speechSynthesis' in window) || (!Estado.vozOn && !forzar)) return;
+  const u = new SpeechSynthesisUtterance(texto); u.lang = 'es-PE'; u.volume = Estado.vol; u.rate = 0.97;
+  const v = voces.find(v => v.name === $('selVoz').value) || voces[0]; if (v) { u.voice = v; u.lang = v.lang; }
+  speechSynthesis.speak(u);
+}
+$('selVoz').onchange = e => { Estado.vozNombre = e.target.value; Alm.set('yape_voz', Estado.vozNombre); };
+$('vol').value = Estado.vol; $('vol').oninput = e => { Estado.vol = parseFloat(e.target.value); Alm.set('yape_vol', Estado.vol); };
+function pintarSwVoz() { $('swVoz').classList.toggle('on', Estado.vozOn); $('swVoz').setAttribute('aria-checked', Estado.vozOn); }
+$('swVoz').onclick = () => { Estado.vozOn = !Estado.vozOn; Alm.set('yape_voz_on', Estado.vozOn); pintarSwVoz(); };
+$('swVoz').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); $('swVoz').click(); } };
+$('probarVoz').onclick = () => hablar(frase('Juan Pérez', 3.4), true);
+
+/* Los navegadores exigen un clic antes de hablar */
+let interactuo = false;
+function marcarInteraccion() { interactuo = true; $('activarVoz').classList.remove('on'); }
+document.addEventListener('pointerdown', marcarInteraccion, { once: true });
+document.addEventListener('keydown', marcarInteraccion, { once: true });
+$('activarVoz').onclick = () => { marcarInteraccion(); hablar('Voz activada', true); };
+
+/* ---------- Aviso grande ---------- */
+let avisoT;
+function mostrarAviso(p) {
+  const a = $('aviso'); clearTimeout(avisoT);
+  a.innerHTML = `<div class="a-monto">${html(p.monto)}</div><div class="a-nombre">${esc(p.nombre)}</div>`;
+  a.classList.remove('sale', 'on'); a.offsetWidth; a.classList.add('on');
+  avisoT = setTimeout(() => { a.classList.add('sale'); setTimeout(() => a.classList.remove('on', 'sale'), 220); }, 9000);
+}
+
+/* ---------- Pagos ---------- */
+function agregar(p, hablarAhora) {
+  if (Estado.hist.some(x => x.id === p.id)) return;
+  Estado.hist.push(p); Estado.hist.sort((a, b) => b.ts - a.ts);
+  if (Estado.hist.length > 5000) Estado.hist.length = 5000;
+  Alm.set('yape_hist', Estado.hist);
+  render(hablarAhora ? p.id : undefined);
+  if (hablarAhora) { mostrarAviso(p); hablar(frase(p.nombre, p.monto)); }
+}
+const probados = new Set();
+function procesar(j) {
+  if (j.event !== 'message') return;
+  Estado.ultimoId = j.id; Alm.set('yape_ultimo', j.id);
+  const x = String(j.message || '').trim().split('|');
+  if (x.length !== 4 || x[0] !== 'YAPE') return;
+  const monto = parseFloat(x[3]); if (isNaN(monto)) return;
+  const ts = (j.time || Date.now() / 1000) * 1000, reciente = Date.now() - ts < 120000;
+  const p = { id: x[1], nombre: x[2], monto, ts };
+  if (x[1].startsWith('prueba')) {                     // las pruebas suenan pero no se guardan
+    if (reciente && !probados.has(x[1])) { probados.add(x[1]); mostrarAviso(p); hablar(frase(p.nombre, p.monto)); }
+    return;
+  }
+  agregar(p, reciente);                                // lo anterior (cuando estuvo apagada) entra sin hablar
+}
+
+/* ---------- Conexión ---------- */
+function estado(on, txt) { $('estado').classList.toggle('on', on); $('estadoTxt').textContent = txt; }
+function conectar() {
+  detener(true);
+  const t = Estado.codigo.trim();
+  if (t.length < 8) { toast('El código debe tener 8 o más caracteres'); return; }
+  Estado.escuchando = true; $('escuchar').textContent = 'Detener'; estado(false, 'Conectando');
+  const desde = Estado.ultimoId || '12h';
+  const es = new EventSource(`https://ntfy.sh/${encodeURIComponent(t)}/sse?since=${encodeURIComponent(desde)}`);
+  Estado.es = es;
+  es.onopen = () => estado(true, 'Escuchando');
+  es.onmessage = e => { try { procesar(JSON.parse(e.data)); } catch (_) {} };
+  es.onerror = () => {
+    estado(false, 'Sin conexión'); es.close();
+    clearTimeout(Estado.reintento); if (Estado.escuchando) Estado.reintento = setTimeout(conectar, 4000);
+  };
+}
+function detener(silencioso) {
+  clearTimeout(Estado.reintento);
+  if (Estado.es) { Estado.es.close(); Estado.es = null; }
+  if (!silencioso) { Estado.escuchando = false; $('escuchar').textContent = 'Empezar a escuchar'; estado(false, 'Detenido'); }
+}
+$('escuchar').onclick = () => { marcarInteraccion(); if (Estado.escuchando) detener(); else { guardarCodigo(); conectar(); } };
+$('prueba').onclick = () => {
+  guardarCodigo(); const t = Estado.codigo.trim(); if (t.length < 8) return toast('Primero escribe el código');
+  fetch(`https://ntfy.sh/${encodeURIComponent(t)}`, { method: 'POST', body: `YAPE|prueba${Date.now().toString(36)}|Juan Pérez|3.40` })
+    .then(r => toast(r.ok ? 'Prueba enviada' : 'No se pudo enviar')).catch(() => toast('Sin internet'));
+};
+
+/* ---------- Código del canal ---------- */
+function nuevoCodigo() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint32Array(12));
+  const g = i => Array.from(r.slice(i, i + 4), n => abc[n % abc.length]).join('');
+  return `yape-${g(0)}-${g(4)}-${g(8)}`;
+}
+function guardarCodigo() { Estado.codigo = $('codigo').value.trim(); Alm.set('yape_codigo', Estado.codigo); }
+function ajustarCopiar() { $('copiar').disabled = !$('codigo').value.trim(); }
+$('codigo').value = Estado.codigo; $('codigo').oninput = ajustarCopiar; $('codigo').onchange = guardarCodigo; ajustarCopiar();
+$('generar').onclick = () => {
+  $('codigo').value = nuevoCodigo(); guardarCodigo(); ajustarCopiar();
+  if (animar()) $('codigo').animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23,1,0.32,1)' });
+};
+$('copiar').onclick = async () => {
+  const c = $('codigo').value.trim(); if (!c) return;
+  try { await navigator.clipboard.writeText(c); } catch (_) { $('codigo').select(); document.execCommand('copy'); }
+  const b = $('copiar'); b.textContent = 'Copiado'; b.classList.add('ok'); setTimeout(() => { b.textContent = 'Copiar'; b.classList.remove('ok'); }, 1600);
+};
+
+/* ---------- Ajustes ---------- */
+segmento($('segRango'), ['Hoy', '7 días', 'Todo'], 0, i => { Estado.rango = i; Estado.limite = 100; render(); });
+segmento($('segTema'), ['Sistema', 'Claro', 'Oscuro'], ['sistema', 'claro', 'oscuro'].indexOf(Estado.tema), i => {
+  Estado.tema = ['sistema', 'claro', 'oscuro'][i]; Alm.set('yape_tema', Estado.tema); aplicarTema();
+});
+$('exportar').onclick = () => {
+  const filas = [['fecha', 'cliente', 'monto']].concat(Estado.hist.map(p => [new Date(p.ts).toLocaleString('es-PE'), p.nombre, p.monto.toFixed(2)]));
+  const csv = '﻿' + filas.map(f => f.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'pagos-yape.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+let confirmarBorrar = false, borrarT;
+$('borrar').onclick = () => {
+  if (!confirmarBorrar) { confirmarBorrar = true; $('borrarTxt').textContent = 'Haz clic de nuevo para borrar todo (no se puede deshacer)'; borrarT = setTimeout(() => { confirmarBorrar = false; $('borrarTxt').textContent = 'Borrar historial de pagos'; }, 5000); return; }
+  clearTimeout(borrarT); confirmarBorrar = false; Estado.hist = []; Alm.set('yape_hist', []); render(); $('borrarTxt').textContent = 'Historial borrado';
+};
+
+/* ---------- Arranque ---------- */
+aplicarTema(); pintarSwVoz(); render();
+if (!interactuo) $('activarVoz').classList.add('on');
+if (Estado.codigo.length >= 8) conectar();            // si ya hay código, empieza a escuchar solo
+if ('wakeLock' in navigator) {                        // la pantalla de la tienda no se apaga
+  const pedir = () => navigator.wakeLock.request('screen').catch(() => {});
+  pedir(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pedir(); });
+}
+setInterval(() => { if ($('v-pagos').classList.contains('visible')) render(); }, 60000);   // "hoy" cambia a medianoche

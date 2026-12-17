@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es" data-oscuro="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChekeaYa</title>
+<meta name="description" content="Receptor para PC de ChekeaYa: escucha tus pagos de Yape, los dice en voz alta y guarda el historial.">
+<meta name="theme-color" content="#0E0E10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Inter.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="marca">ChekeaYa</div>
+    <nav class="nav" id="nav">
+      <button data-vista="pagos" class="activa">
+        <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg>
+        Pagos
+      </button>
+      <button data-vista="canal">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/><path d="M8.1 8.1a5.5 5.5 0 0 0 0 7.8M15.9 8.1a5.5 5.5 0 0 1 0 7.8M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/></svg>
+        Canal
+      </button>
+      <button data-vista="ajustes">
+        <svg viewBox="0 0 24 24"><path d="M3 7h18M3 17h18"/><circle cx="8" cy="7" r="2.6" style="fill:var(--bg)"/><circle cx="16" cy="17" r="2.6" style="fill:var(--bg)"/></svg>
+        Ajustes
+      </button>
+    </nav>
+    <div class="estado" id="estado"><span class="punto"></span><span id="estadoTxt">Detenido</span></div>
+  </aside>
+
+  <main>
+    <div class="contenido">
+      <div class="aviso" id="aviso"></div>
+      <button class="activar-voz" id="activarVoz">Haz clic para activar la voz</button>
+
+      <!-- Pagos -->
+      <section class="vista visible" id="v-pagos">
+        <div class="cabeza"><h1 id="rangoLabel">Hoy</h1><div class="seg" id="segRango"></div></div>
+        <div class="hero"><div class="monto" id="monto"></div><div class="detalle" id="detalle"></div></div>
+        <div class="barras" id="barras"></div>
+        <div class="tabla">
+          <div class="fila cab"><span>Cliente</span><span>Fecha</span><span>Monto</span></div>
+          <div id="filas"></div>
+          <button class="mas" id="mas" hidden>Mostrar más</button>
+        </div>
+      </section>
+
+      <!-- Canal -->
+      <section class="vista" id="v-canal">
+        <h1>Canal</h1>
+        <div class="seccion" style="margin-top:32px">
+          <div class="etq">Código del canal</div>
+          <div class="bloque"><input id="codigo" spellcheck="false" autocomplete="off" placeholder="yape-xxxx-xxxx-xxxx"></div>
+          <div class="dos"><button class="btn acento" id="generar">Generar</button><button class="btn" id="copiar">Copiar</button></div>
+        </div>
+        <div class="seccion"><button class="btn primario" id="escuchar" style="width:100%">Empezar a escuchar</button>
+          <button class="enlace" id="prueba">Enviar aviso de prueba</button></div>
+        <div class="seccion">
+          <div class="etq">Voz</div>
+          <div class="fila-ajuste"><span>Voz activada</span><span class="interruptor on" id="swVoz" role="switch" aria-checked="true" tabindex="0"></span></div>
+          <div class="fila-ajuste"><span>Idioma</span><select id="selVoz"></select></div>
+          <div class="fila-ajuste"><span>Volumen</span><input type="range" id="vol" min="0.2" max="1" step="0.05" value="1"></div>
+          <button class="enlace" id="probarVoz">Probar voz</button>
+        </div>
+      </section>
+
+      <!-- Ajustes -->
+      <section class="vista" id="v-ajustes">
+        <h1>Ajustes</h1>
+        <div class="seccion" style="margin-top:32px"><div class="etq">Apariencia</div><div class="seg" id="segTema" style="display:flex"></div></div>
+        <div class="seccion">
+          <div class="etq">Historial</div>
+          <div class="fila-ajuste tap" id="exportar"><span>Exportar a CSV</span><span class="valor" style="color:var(--acento-txt)">Descargar</span></div>
+          <div class="fila-ajuste tap" id="borrar"><span style="color:var(--falta);font-weight:600" id="borrarTxt">Borrar historial de pagos</span></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<noscript>Esta página necesita JavaScript.</noscript>
+<script src="js/app.js"></script>
+</body>
+</html>
