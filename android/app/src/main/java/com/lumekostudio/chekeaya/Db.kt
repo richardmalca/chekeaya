@@ -49,7 +49,10 @@ class Db private constructor(c: Context) : SQLiteOpenHelper(c, "yape.db", null, 
     }
     fun cantidadPendientes(): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM pagos WHERE pendiente=1 AND origen='emisor'", null).use { it.moveToFirst(); it.getInt(0) }
-    fun marcarEnviado(id: String) { writableDatabase.execSQL("UPDATE pagos SET pendiente=0 WHERE id=?", arrayOf(id)) }
+    fun marcarEnviado(id: String) {
+        writableDatabase.execSQL("UPDATE pagos SET pendiente=0 WHERE id=?", arrayOf(id))
+        Handler(Looper.getMainLooper()).post { alCambiar?.invoke() }          // para que la pantalla quite el "sin enviar"
+    }
     fun marcarSms(id: String) { writableDatabase.execSQL("UPDATE pagos SET sms=1 WHERE id=?", arrayOf(id)) }
     fun fueSms(id: String): Boolean =
         readableDatabase.rawQuery("SELECT sms FROM pagos WHERE id=?", arrayOf(id)).use { it.moveToFirst() && it.getInt(0) == 1 }

@@ -449,6 +449,13 @@ class MainActivity : Activity() {
         val c = Cabeceras.de(modo, Prefs.topic(this).length >= 8, listenerActivo(), Prefs.modo(this) == "receptor")
         heroEstado.text = "● ${c.texto}"
         heroEstado.setTextColor(if (c.ok) OK else FALTA)
+        heroEstado.setOnClickListener(null); heroEstado.isClickable = false
+        val sinEnviar = if (modo == "emisor") Db.get(this).cantidadPendientes() else 0
+        if (sinEnviar > 0) {                                   // hay Yape guardados que todavía no llegaron al canal
+            heroEstado.text = "● $sinEnviar sin enviar"; heroEstado.setTextColor(FALTA)
+            heroEstado.setOnClickListener { Enviador.enviarPendientes(this); snack("Enviando…") }
+            presionable(heroEstado)
+        }
         bannerCodigo.visibility = if (c.pideCodigo) View.VISIBLE else View.GONE
         bannerCodigoTxt.text = Cabeceras.mensajeDeCodigo(modo)
         bannerCodigoBtn.text = if (modo == "emisor") "Generar" else "Ir a Canal"
@@ -760,6 +767,7 @@ class MainActivity : Activity() {
             .putString("servidor", servidor).putString("modo", modo).apply()
         // Si cambió el código o el servidor, el receptor deja de escuchar el canal anterior y escucha el nuevo.
         if (antes != Prefs.servidor(this) + "|" + Prefs.topic(this)) Prefs.p(this).edit().remove("ultimoTiempo").apply()
+        EmisorService.sincronizar(this)
         if (antes != Prefs.servidor(this) + "|" + Prefs.topic(this) && modo == "receptor")
             try { startForegroundService(Intent(this, ReceptorService::class.java)) } catch (_: Exception) {}
         return true
@@ -817,7 +825,8 @@ class MainActivity : Activity() {
     private fun activarEmisorAuto() {
         if (!guardar()) return
         if (listenerActivo()) {
-            if (!permiso(Manifest.permission.SEND_SMS)) requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 1)
+            val faltan = listOf(Manifest.permission.SEND_SMS, Manifest.permission.POST_NOTIFICATIONS).filter { !permiso(it) }
+            if (faltan.isNotEmpty()) requestPermissions(faltan.toTypedArray(), 1)
             snack("Emisor activo"); refrescarEstado(); return
         }
         modal("Un paso más para activar el emisor", "Activa ChekeaYa en “Acceso a notificaciones” para que pueda leer tus Yape.", "Abrir ajustes", cancelar = "Ahora no") {
@@ -1017,7 +1026,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Db.alCambiar = { cargar() }
+        Db.alCambiar = { cargar(); refrescarEstado() }
+        // Sin este permiso Android oculta la notificación fija del emisor (el servicio corre igual, pero conviene verla).
+        if (Build.VERSION.SDK_INT >= 33 && !permiso(Manifest.permission.POST_NOTIFICATIONS) && !Prefs.p(this).getBoolean("pidioNotif", false)) {
+            Prefs.p(this).edit().putBoolean("pidioNotif", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
+        }
+        EmisorService.sincronizar(this)                  // el emisor corre siempre (envía solo, aun sin abrir la app)
+        if (Prefs.modo(this) == "emisor") Enviador.enviarPendientes(this)
         cargar(); refrescarEstado(); refrescarCanal()
         lista.removeCallbacks(tictac); lista.postDelayed(tictac, 30_000)       // "hace 1 minuto" se mantiene al día
         if (System.currentTimeMillis() - ultimaBusqueda > 30 * 60_000L) buscarActualizacion(false)

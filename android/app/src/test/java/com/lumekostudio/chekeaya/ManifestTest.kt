@@ -19,6 +19,6 @@ class ManifestTest {
     }
 
     @Test fun registraElLectorYElServicio() {
-        assertTrue(manifest.contains(".YapeListener")); assertTrue(manifest.contains(".ReceptorService"))
+        assertTrue(manifest.contains(".YapeListener")); assertTrue(manifest.contains(".ReceptorService")); assertTrue(manifest.contains(".EmisorService"))
     }
 }

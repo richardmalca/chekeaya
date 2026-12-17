@@ -68,5 +68,6 @@ class SmsReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (Prefs.modo(c) == "receptor") c.startForegroundService(Intent(c, ReceptorService::class.java))
+        else EmisorService.sincronizar(c)
     }
 }

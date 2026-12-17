@@ -17,6 +17,7 @@ class YapeListener : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        EmisorService.sincronizar(this)                              // notificación fija: mantiene la red disponible en segundo plano
         Enviador.enviarPendientes(this)                              // por si quedaron pagos sin enviar
         // El aviso de "volvió el internet" es un extra: si falla, el lector NO debe caerse (queda el reintento cada minuto).
         try {
