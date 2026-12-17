@@ -258,7 +258,8 @@ $('borrar').onclick = () => {
 
 /* ---------- Arranque ---------- */
 aplicarTema(); pintarSwVoz(); render();
-if (!interactuo) $('activarVoz').classList.add('on');
+// El navegador exige un clic antes de hablar. Si ya hubo uno no se muestra nada; si no, aparece suave tras un instante.
+if (!(navigator.userActivation && navigator.userActivation.hasBeenActive)) setTimeout(() => { if (!interactuo && Estado.vozOn) $('activarVoz').classList.add('on'); }, 900);
 if (Estado.codigo.length >= 8) conectar();            // si ya hay código, empieza a escuchar solo
 if ('wakeLock' in navigator) {                        // la pantalla de la tienda no se apaga
   const pedir = () => navigator.wakeLock.request('screen').catch(() => {});
