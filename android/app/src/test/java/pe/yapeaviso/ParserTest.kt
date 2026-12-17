@@ -40,9 +40,17 @@ class ParserTest {
         assertNull(Parser.parse("Promoción", "Gana premios con tu tarjeta", t0))
     }
 
-    @Test fun elMismoAvisoRepetidoTieneElMismoId() {
-        val txt = "Jaime Mal* te envió un pago por S/.0.1. El cód. de seguridad es 578"
-        assertEquals(Parser.parse("Confirmación de Pago", txt, t0)!!.id, Parser.parse("Confirmación de Pago", txt, t0 + 20_000)!!.id)
+    @Test fun dosPagosIgualesEnMomentosDistintosSonDosPagos() {
+        val txt = "Richard Mal* te envió un pago por S/.0.1."
+        val a = Parser.parse("Confirmación de Pago", txt, t0)!!
+        val b = Parser.parse("Confirmación de Pago", txt, t0 + 60_000)!!
+        assertEquals("", a.codigo)
+        assertNotEquals(a.id, b.id)                     // antes se descartaba el segundo
+    }
+
+    @Test fun elCodigoPuedeVenirEnOtraParteDeLaNotificacion() {
+        val p = Parser.parse("Confirmación de Pago", "Jaime Mal* te envió un pago por S/.0.1.", t0, extra = "El cód. de seguridad es 578")
+        assertEquals("578", p!!.codigo)
     }
 
     @Test fun otroCodigoOOtraPersonaEsOtroPago() {

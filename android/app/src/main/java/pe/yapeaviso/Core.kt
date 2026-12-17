@@ -56,17 +56,48 @@ object Parser {
      * Devuelve null si la notificación no es un pago recibido.
      * Formato real de Yape: «Confirmación de Pago» / «Jaime Mal* te envió un pago por S/.0.1. El cód. de seguridad es 578».
      */
-    fun parse(titulo: String, texto: String, ts: Long = System.currentTimeMillis()): Pago? {
-        val todo = "$titulo $texto"
+    fun parse(titulo: String, texto: String, ts: Long = System.currentTimeMillis(), extra: String = ""): Pago? {
+        val todo = "$titulo $texto $extra"
         if (!todo.contains("yape", true) && !todo.contains("te envi", true)) return null
         if (todo.contains("yapeaste", true) || todo.contains("enviaste", true)) return null
         val monto = numero(montoRx.find(todo)?.groupValues?.get(1) ?: return null) ?: return null
         val nombre = nombreRx.firstNotNullOfOrNull { it.find(texto)?.groupValues?.get(1)?.trim() } ?: "alguien"
-        val codigo = codigoRx.find(texto)?.groupValues?.get(1) ?: ""
-        // El mismo aviso que Yape actualiza o republica da el mismo id, así no se repite.
-        val id = "y" + Integer.toHexString("$nombre|$monto|$codigo|${ts / 600_000}".hashCode())
+        val codigo = (codigoRx.find(texto) ?: codigoRx.find(extra))?.groupValues?.get(1) ?: ""
+        // Cada pago tiene su propio id (según cuándo llegó). Los avisos repetidos se filtran aparte con [Duplicados].
+        val id = "y" + ts.toString(36) + Integer.toHexString("$nombre|$monto|$codigo".hashCode()).takeLast(3)
         return Pago(id, nombre.take(40), monto, codigo, ts)
     }
+}
+
+/**
+ * Yape a veces actualiza o vuelve a publicar la MISMA notificación en un par de segundos.
+ * Solo eso se considera repetido: dos pagos iguales (misma persona, mismo monto) con más tiempo de por medio
+ * son dos pagos distintos y los dos se avisan.
+ */
+object Duplicados {
+    private const val VENTANA_MS = 8_000L
+    private val vistos = HashMap<String, Long>()
+
+    @Synchronized fun repetido(p: Pago, ahora: Long = System.currentTimeMillis()): Boolean {
+        vistos.entries.removeAll { ahora - it.value > VENTANA_MS }
+        val k = "${p.nombre}|${p.monto}|${p.codigo}"
+        val antes = vistos[k]; vistos[k] = ahora
+        return antes != null && ahora - antes <= VENTANA_MS
+    }
+    @Synchronized internal fun limpiar() = vistos.clear()
+}
+
+/** Guarda en el celular las últimas notificaciones de Yape tal como llegaron, para ver qué texto manda Yape. */
+object Diag {
+    private const val CLAVE = "diag"; private const val SEP = "\u0001"
+
+    fun registrar(c: Context, titulo: String, texto: String, extra: String, resultado: String) {
+        val hora = java.text.SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(java.util.Date())
+        val linea = "$hora · $resultado\n$titulo\n$texto" + (if (extra.isNotBlank() && extra != texto) "\n[+] $extra" else "")
+        Prefs.p(c).edit().putString(CLAVE, (listOf(linea) + ultimas(c)).take(5).joinToString(SEP)).apply()
+    }
+    fun ultimas(c: Context): List<String> = (Prefs.p(c).getString(CLAVE, "") ?: "").split(SEP).filter { it.isNotBlank() }
+    fun borrar(c: Context) = Prefs.p(c).edit().remove(CLAVE).apply()
 }
 
 object Voz {

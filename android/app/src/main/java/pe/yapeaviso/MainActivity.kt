@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     private lateinit var bannerBtn: TextView
     private var updEstado: TextView? = null
     private var updBoton: TextView? = null
+    private var diagTxt: TextView? = null
     private var nueva: Updater.Version? = null
     private var descargando = false
     private var ultimaBusqueda = 0L
@@ -220,6 +221,7 @@ class MainActivity : Activity() {
         }
         if (i == 0) { cargar(); refrescarEstado() }
         if (i == 1) refrescarCanal()
+        if (i == 2) refrescarDiag()
     }
 
     // ---------- Pestaña Pagos ----------
@@ -381,7 +383,7 @@ class MainActivity : Activity() {
         val borrar = txt("Borrar historial de pagos", 15f, FALTA, 600).apply { setPadding(0, dp(16), 0, dp(16)) }
         borrar.setOnClickListener {
             if (!confirmar) { confirmar = true; borrar.text = "Toca de nuevo para borrar todo (no se puede deshacer)" }
-            else { Db.get(this).borrarTodo(); confirmar = false; borrar.text = "Historial borrado" }
+            else { Db.get(this).borrarTodo(); Diag.borrar(this); refrescarDiag(); confirmar = false; borrar.text = "Historial borrado" }
         }
         presionable(borrar); c.addView(linea().apply { layoutParams = lp(top = 12, h = 2) }); c.addView(borrar, lp()); c.addView(linea())
 
@@ -393,6 +395,14 @@ class MainActivity : Activity() {
         updBoton = txt("Buscar actualizaciones", 15f, ACENTO, 600).apply {
             setPadding(0, dp(16), 0, dp(16)); setOnClickListener { if (nueva != null) actualizarApp() else buscarActualizacion(true) }
         }.also { presionable(it); c.addView(it); c.addView(linea()) }
+
+        c.addView(txt("Diagnóstico", 12f, MUTED, 500), lp(top = 30))
+        diagTxt = txt("", 13f, MUTED).apply { setPadding(0, dp(14), 0, dp(14)); setTextIsSelectable(true) }
+        c.addView(linea().apply { layoutParams = lp(top = 12, h = 2) }); c.addView(diagTxt); c.addView(linea())
+        val copiarDiag = txt("Copiar las últimas notificaciones de Yape", 15f, ACENTO, 600).apply {
+            setPadding(0, dp(16), 0, dp(16)); setOnClickListener { copiarDiagnostico() }
+        }
+        presionable(copiarDiag); c.addView(copiarDiag); c.addView(linea())
 
     }
 
@@ -554,6 +564,16 @@ class MainActivity : Activity() {
             } catch (e: Exception) { false }
             runOnUiThread { Toast.makeText(this, if (ok) "Prueba enviada" else "Sin internet: no se pudo enviar", Toast.LENGTH_LONG).show() }
         }
+    }
+
+    // ---------- Diagnóstico: el texto real que manda Yape ----------
+    private fun refrescarDiag() { diagTxt?.text = Diag.ultimas(this).firstOrNull() ?: "—" }
+
+    private fun copiarDiagnostico() {
+        val todo = Diag.ultimas(this).joinToString("\n\n")
+        if (todo.isEmpty()) { Toast.makeText(this, "Todavía no llegó ninguna notificación de Yape", Toast.LENGTH_SHORT).show(); return }
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Notificaciones de Yape", todo))
+        Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
     }
 
     // ---------- Actualizaciones (Releases de GitHub) ----------
